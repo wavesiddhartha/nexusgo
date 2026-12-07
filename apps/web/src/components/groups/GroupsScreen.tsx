@@ -684,11 +684,15 @@ export function GroupsScreen() {
         transition={{ type: 'spring', damping: 28, stiffness: 220 }}
       >
         {/* Header */}
-        <div className="flex items-center justify-between px-4 py-3.5 border-b border-[#ebebea] shrink-0 bg-white">
-          <h2 className="text-[16px] font-semibold text-black">Groups</h2>
+        <div className="flex items-center justify-between px-5 pt-3 pb-4 border-b border-[#f2f2f0] shrink-0 bg-white">
+          <div>
+            <h2 className="text-[28px] font-semibold tracking-tight text-black leading-none">Groups</h2>
+            <p className="text-[14px] text-[#6a6a64] mt-2">Rooms for the people already on Nexus.</p>
+          </div>
           <button
+            type="button"
             onClick={() => setShowModal(true)}
-            className="flex items-center gap-1.5 px-3 py-[6px] rounded-full border border-[#e4e4e0] text-[11px] font-medium hover:border-black active:scale-95 transition-all cursor-pointer bg-white"
+            className="h-10 px-4 rounded-full bg-[#080808] text-white text-[14px] font-medium active:opacity-80 shrink-0 flex items-center gap-1.5"
           >
             <svg className="w-3 h-3" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" viewBox="0 0 24 24">
               <line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/>
@@ -719,9 +723,9 @@ export function GroupsScreen() {
                 </div>
               </div>
               <div className="space-y-2 max-w-xs">
-                <h3 className="text-[16px] font-semibold text-black tracking-tight leading-snug">No Group Rooms</h3>
-                <p className="text-[12px] font-mono font-light text-[#9a9a94] leading-relaxed">
-                  Create a room and share the ID with anyone on Nexus to start a collaborative text, file, and voice mesh chat.
+                <h3 className="text-[17px] font-semibold text-black tracking-tight leading-snug">No groups yet</h3>
+                <p className="text-[14px] text-[#6a6a64] leading-relaxed">
+                  Create a room, then share the room code so others can join.
                 </p>
               </div>
               <button

@@ -6,7 +6,7 @@ import './globals.css';
 const dmSans = DM_Sans({
   subsets:  ['latin'],
   variable: '--font-sans',
-  weight:   ['300', '400', '500'],
+  weight:   ['400', '500', '600', '700'],
   display:  'swap',
 });
 
@@ -69,13 +69,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               background:    '#080808',
               color:         '#fff',
               border:        'none',
-              borderRadius:  '100px',
-              fontFamily:    'var(--font-mono)',
-              fontSize:      '11px',
-              fontWeight:    '300',
-              letterSpacing: '0.025em',
-              padding:       '10px 18px',
-              boxShadow:     '0 4px 28px rgba(0,0,0,0.18)',
+              borderRadius:  '16px',
+              fontFamily:    'var(--font-sans), DM Sans, sans-serif',
+              fontSize:      '14px',
+              fontWeight:    '500',
+              padding:       '12px 16px',
+              boxShadow:     '0 8px 24px rgba(0,0,0,0.16)',
             },
           }}
         />

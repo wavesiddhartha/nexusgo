@@ -7,6 +7,11 @@ web_modules/
 .next/
 out/
 
+# iOS
+apps/web/ios/App/Pods/
+apps/web/ios/DerivedData/
+apps/web/ios/App/build/
+
 # Turbo build cache
 .turbo/
 

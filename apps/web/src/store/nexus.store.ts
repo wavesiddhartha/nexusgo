@@ -112,7 +112,7 @@ export const useNexusStore = create<NexusState>()(
         rooms: {}, groupThreads: {}, groupUnread: {}, activeRoomId: null,
         activeCall: null, pushEnabled: false,
         soundsEnabled: true, privacyMode: false,
-        activeScreen: 'discover', selectedPeerId: null,
+        activeScreen: 'chat', selectedPeerId: null,
         stats: { msgsSent: 0, filesShared: 0, bytesShared: 0, callsTotal: 0 },
         fileInvites: {},
 

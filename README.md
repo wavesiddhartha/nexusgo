@@ -242,6 +242,40 @@ apps/web/public/
 
 ---
 
+## iOS app (App Store)
+
+The phone app is this same black-and-white Nexus UI, packaged with Capacitor so Xcode can archive it for App Store Connect. The WebRTC engine stays in the app. It does not load the website from the internet.
+
+```bash
+cd apps/web
+pnpm build:ios
+pnpm open:ios
+```
+
+`build:ios` exports a static build and syncs it into `apps/web/ios`. Signaling defaults to `wss://signal.nexusgo.me`. Override it with `NEXT_PUBLIC_SIGNALING_URL` if yours is different.
+
+In Xcode: pick your Team, set a unique bundle id if `me.nexusgo.app` is taken, then Product → Archive → Distribute to App Store Connect. You need the Apple Developer Program and Xcode on this Mac.
+
+The project already asks for camera (scan and video calls), microphone (voice and calls), photo library (files you send or save), and local network (devices on the same Wi-Fi).
+
+## Android app (Play Store)
+
+The Play build is the on-Wi-Fi app: chat, voice, and files between phones on the same network. No account. The privacy policy is in the app and at [nexusgo.me/privacy](https://nexusgo.me/privacy). Terms are at [nexusgo.me/terms](https://nexusgo.me/terms). Publish those two pages before you submit, because Play Console checks the URL.
+
+Listing text, the data-safety answers, the foreground-service declaration, and the signing steps are in [apps/web/store/play-console.md](apps/web/store/play-console.md).
+
+```bash
+cd apps/web/android
+keytool -genkeypair -v -keystore nexus-upload.jks -keyalg RSA -keysize 2048 -validity 10000 -alias nexus
+cp keystore.properties.example keystore.properties
+# fill the two passwords, then:
+cd ..
+pnpm build:android
+cd android && ./gradlew bundleRelease
+```
+
+The bundle is `apps/web/android/app/build/outputs/bundle/release/app-release.aab`. Upload that with Play App Signing. Keep `nexus-upload.jks` offline. It is not in git.
+
 ## License
 
 MIT — [nexusgo.me](https://nexusgo.me) · [mail@nexusgo.me](mailto:mail@nexusgo.me)

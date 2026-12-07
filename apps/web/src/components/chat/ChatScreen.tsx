@@ -6,6 +6,7 @@ import { useNexusStore, selectPeerList, selectThread } from '@/store/nexus.store
 import { useTypingIndicator, useTypingSender, useAutoscroll, useAutoResize } from '@/hooks';
 import { VoiceRecorder } from '@/components/ui/VoiceRecorder';
 import { VoiceBubble }   from '@/components/ui/VoiceBubble';
+import { ChatsHome }     from '@/components/chats/ChatsHome';
 import { formatBytes, formatTime } from '@nexus/shared';
 import { cn } from '@/lib/utils';
 import { toast } from 'sonner';
@@ -289,10 +290,7 @@ function GroupedFilesBubble({ group, onReply, onContextMenu }: { group: any; onR
         'flex items-center gap-2 group max-w-[85%] select-text transition-all duration-300 rounded-[18px]',
         isMine ? 'self-end flex-row-reverse' : 'self-start flex-row'
       )}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        onContextMenu(files[0]);
-      }}
+      {...holdToOpen(() => onContextMenu(files[0]))}
     >
       <div className={cn('flex flex-col', isMine ? 'items-end' : 'items-start')}>
         <div
@@ -411,6 +409,31 @@ function GroupedFilesBubble({ group, onReply, onContextMenu }: { group: any; onR
   );
 }
 
+function holdToOpen(open: () => void) {
+  let timer = 0;
+  let x = 0;
+  let y = 0;
+  const clear = () => window.clearTimeout(timer);
+  return {
+    onContextMenu: (event: React.MouseEvent) => {
+      event.preventDefault();
+      open();
+    },
+    onPointerDown: (event: React.PointerEvent) => {
+      if (event.pointerType === 'mouse') return;
+      x = event.clientX;
+      y = event.clientY;
+      clear();
+      timer = window.setTimeout(open, 420);
+    },
+    onPointerMove: (event: React.PointerEvent) => {
+      if (Math.hypot(event.clientX - x, event.clientY - y) > 10) clear();
+    },
+    onPointerUp: clear,
+    onPointerCancel: clear,
+  };
+}
+
 // ── Message bubble ─────────────────────────────────────────────────────────────
 function Bubble({ msg, onReply, onContextMenu }: { msg: LocalMessage; onReply: (msg: LocalMessage) => void; onContextMenu: (msg: LocalMessage) => void }) {
   const sendReaction = useNexusStore(s => s.sendReaction);
@@ -457,10 +480,7 @@ function Bubble({ msg, onReply, onContextMenu }: { msg: LocalMessage; onReply: (
           'flex items-center gap-2 group max-w-[85%] select-text transition-all duration-300 rounded-[18px] relative',
           msg.mine ? 'self-end flex-row-reverse' : 'self-start flex-row'
         )}
-        onContextMenu={(e) => {
-          e.preventDefault();
-          onContextMenu(msg);
-        }}
+        {...holdToOpen(() => onContextMenu(msg))}
       >
         {renderDock()}
         <div className={cn('flex flex-col relative', msg.mine ? 'items-end' : 'items-start')}>
@@ -497,10 +517,7 @@ function Bubble({ msg, onReply, onContextMenu }: { msg: LocalMessage; onReply: (
           'flex items-center gap-2 group max-w-[85%] select-text transition-all duration-300 rounded-[18px] relative',
           msg.mine ? 'self-end flex-row-reverse' : 'self-start flex-row'
         )}
-        onContextMenu={(e) => {
-          e.preventDefault();
-          onContextMenu(msg);
-        }}
+        {...holdToOpen(() => onContextMenu(msg))}
       >
         {renderDock()}
         <div className={cn('flex flex-col relative', msg.mine ? 'items-end' : 'items-start')}>
@@ -613,10 +630,7 @@ function Bubble({ msg, onReply, onContextMenu }: { msg: LocalMessage; onReply: (
           'flex items-center gap-2 group max-w-[85%] select-text transition-all duration-300 rounded-[18px] relative',
           msg.mine ? 'self-end flex-row-reverse' : 'self-start flex-row'
         )}
-        onContextMenu={(e) => {
-          e.preventDefault();
-          onContextMenu(msg);
-        }}
+        {...holdToOpen(() => onContextMenu(msg))}
       >
         {renderDock()}
         <div className={cn('flex flex-col relative', msg.mine ? 'items-end' : 'items-start')}>
@@ -705,10 +719,7 @@ function Bubble({ msg, onReply, onContextMenu }: { msg: LocalMessage; onReply: (
         'flex items-center gap-2 group max-w-[85%] select-text transition-all duration-300 rounded-[18px] relative',
         msg.mine ? 'self-end flex-row-reverse' : 'self-start flex-row'
       )}
-      onContextMenu={(e) => {
-        e.preventDefault();
-        onContextMenu(msg);
-      }}
+      {...holdToOpen(() => onContextMenu(msg))}
     >
       {renderDock()}
       <div className={cn('flex flex-col relative', msg.mine ? 'items-end' : 'items-start')}>
@@ -793,7 +804,6 @@ function PeerListSidebar({ activePeerId, onSelect }: { activePeerId: string | nu
 export function ChatScreen() {
   const activePeerId  = useNexusStore(s => s.activePeerId);
   const setActivePeer = useNexusStore(s => s.setActivePeer);
-  const setScreen     = useNexusStore(s => s.setScreen);
   const sendMessage   = useNexusStore(s => s.sendMessage);
   const sendFile      = useNexusStore(s => s.sendFile);
   const sendVoiceMsg  = useNexusStore(s => s.sendVoiceMsg);
@@ -920,27 +930,7 @@ export function ChatScreen() {
 
   // ── Empty state (Select Peer) ────────────────────────────────────────────────
   if (!activePeerId || !peer) {
-    return (
-      <div className="flex h-full bg-[#fafaf9]">
-        <PeerListSidebar activePeerId={null} onSelect={id => { setActivePeer(id); }} />
-        <div className="flex-1 flex flex-col items-center justify-center gap-4 px-6 text-center select-none">
-          <div className="relative w-24 h-24 mb-2 flex items-center justify-center">
-            {/* Radar effect */}
-            <div className="absolute inset-0 rounded-full border border-black/[0.04] animate-ping-slow pointer-events-none" />
-            <div className="absolute inset-2 rounded-full border border-black/[0.06] animate-pulse-slow pointer-events-none" />
-            <div className="w-16 h-16 rounded-full bg-white border border-[#ebebea] shadow-md flex items-center justify-center text-black">
-              <svg className="w-6 h-6 stroke-current fill-none" strokeWidth="1.5" viewBox="0 0 24 24">
-                <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
-              </svg>
-            </div>
-          </div>
-          <h3 className="text-[16px] font-semibold text-black leading-tight">Direct P2P Encrypted Chat</h3>
-          <p className="text-[12px] font-mono font-light text-[#9a9a94] max-w-xs leading-relaxed">
-            Select a nearby peer to establish an end-to-end encrypted connection. Files and calls transfer directly between your devices at full Wi-Fi speed.
-          </p>
-        </div>
-      </div>
-    );
+    return <ChatsHome onOpen={id => setActivePeer(id)} />;
   }
 
   const isSheetOpen = showModal || showTrust || contextMenuMsg !== null;
@@ -978,11 +968,13 @@ export function ChatScreen() {
           </div>
         )}
         {/* Header */}
-        <div className="flex items-center gap-2.5 px-4 h-[52px] border-b border-[#ebebea] shrink-0 bg-white">
+        <div className="flex items-center gap-1 px-3 h-14 border-b border-[#f0f0ee] shrink-0 bg-white">
           {/* Back (mobile) */}
           <button
-            onClick={() => { setActivePeer(null); setScreen('peers'); }}
-            className="w-8 h-8 rounded-[9px] flex items-center justify-center hover:bg-[#f5f5f3] active:bg-[#f0f0ee] transition-colors md:hidden shrink-0"
+            type="button"
+            aria-label="Back to chats"
+            onClick={() => setActivePeer(null)}
+            className="w-11 h-11 -ml-2 rounded-full flex items-center justify-center active:bg-[#f5f5f3] shrink-0"
           >
             <svg className="w-4 h-4 stroke-black" fill="none" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
               <polyline points="15 18 9 12 15 6"/>
@@ -996,41 +988,37 @@ export function ChatScreen() {
 
           {/* Name + meta */}
           <div className="flex-1 min-w-0">
-            <div className="text-[14px] font-medium text-black">{peer.name}</div>
-            <div className="flex items-center gap-1.5 mt-0.5">
-              <span className="text-[10px] font-mono font-light text-[#a0a09a]">
-                WebRTC{peer.pingMs != null ? ` · ${peer.pingMs}ms` : ''}
+            <div className="text-[16px] font-medium text-black truncate">{peer.name === '…' ? 'Connecting…' : peer.name}</div>
+            <button
+              type="button"
+              onClick={() => setShowTrust(true)}
+              className="flex items-center gap-1 mt-0.5 text-left"
+            >
+              <span className="text-[12px] text-[#8a8a84]">
+                {isTyping ? 'typing…' : peer.connected ? 'online' : 'connecting…'}
               </span>
-              <button
-                onClick={() => setShowTrust(true)}
-                className="flex items-center gap-0.5 bg-[#f0f0ee] border border-[#e4e4e0] px-1.5 py-0.5 rounded-[6px] hover:bg-[#e4e4e0] active:scale-95 transition-all cursor-pointer"
-                title="End-to-End Encrypted via DTLS-SRTP"
-              >
-                <svg className="w-[8.5px] h-[8.5px] stroke-[#22c55e] fill-none" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
-                  <rect x="3" y="11" width="18" height="11" rx="2" />
-                  <path d="M7 11V7a5 5 0 0 1 10 0v4" />
-                </svg>
-                <span className="text-[8.5px] font-mono text-[#22c55e] tracking-wider uppercase font-semibold">E2EE</span>
-              </button>
-            </div>
+              <span className="text-[12px] text-[#b0b0aa]">· encrypted</span>
+            </button>
           </div>
 
           {/* Call buttons */}
           {peer.connected && (
             <div className="flex items-center gap-0.5 shrink-0">
               <button
+                type="button"
+                aria-label="Voice call"
                 onClick={() => handleCall('voice')}
-                className="w-8 h-8 rounded-[9px] flex items-center justify-center hover:bg-[#f5f5f3] active:bg-[#f0f0ee] transition-colors"
-                title="Voice call"
+                className="w-11 h-11 rounded-full flex items-center justify-center active:bg-[#f5f5f3]"
               >
                 <svg className="w-[15px] h-[15px] stroke-[#5a5a55]" fill="none" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
                   <path d="M22 16.92v3a2 2 0 0 1-2.18 2 19.79 19.79 0 0 1-8.63-3.07A19.5 19.5 0 0 1 4.69 12a19.79 19.79 0 0 1-3.07-8.67A2 2 0 0 1 3.6 1h3a2 2 0 0 1 2 1.72c.127.96.361 1.903.7 2.81a2 2 0 0 1-.45 2.11L7.91 8.6a16 16 0 0 0 6 6l.96-.96a2 2 0 0 1 2.11-.45c.907.339 1.85.573 2.81.7A2 2 0 0 1 22 16.92z"/>
                 </svg>
               </button>
               <button
+                type="button"
+                aria-label="Video call"
                 onClick={() => handleCall('video')}
-                className="w-8 h-8 rounded-[9px] flex items-center justify-center hover:bg-[#f5f5f3] active:bg-[#f0f0ee] transition-colors"
-                title="Video call"
+                className="w-11 h-11 rounded-full flex items-center justify-center active:bg-[#f5f5f3]"
               >
                 <svg className="w-[15px] h-[15px] stroke-[#5a5a55]" fill="none" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
                   <polygon points="23 7 16 12 23 17 23 7"/>
@@ -1040,13 +1028,6 @@ export function ChatScreen() {
             </div>
           )}
 
-          {/* Online indicator */}
-          <div className="flex items-center gap-1.5 shrink-0 select-none">
-            <div className={cn('w-[5.5px] h-[5.5px] rounded-full', peer.connected ? 'bg-[#22c55e]' : 'bg-[#eab308] animate-pulse')} />
-            <span className="text-[10px] font-mono font-light text-[#a0a09a]">
-              {peer.connected ? 'online' : 'connecting…'}
-            </span>
-          </div>
         </div>
 
         {/* Messages */}
@@ -1060,9 +1041,9 @@ export function ChatScreen() {
               <div className="w-14 h-14 rounded-full bg-[#fafaf9] border border-[#ebebea] flex items-center justify-center text-[18px] font-bold text-black shadow-sm mb-4">
                 {peer.initials}
               </div>
-              <h4 className="text-[15px] font-semibold text-black leading-snug">Connected with {peer.name}</h4>
-              <p className="text-[11px] font-mono font-light text-[#9a9a94] mt-1 leading-relaxed">
-                Direct P2P Link · DTLS-SRTP Encrypted
+              <h4 className="text-[16px] font-semibold text-black leading-snug">{peer.name}</h4>
+              <p className="text-[13px] text-[#8a8a84] mt-1 leading-relaxed">
+                Messages, voice notes, and files go straight to this device.
               </p>
               <div className="mt-6 flex flex-wrap gap-2 justify-center">
                 <button

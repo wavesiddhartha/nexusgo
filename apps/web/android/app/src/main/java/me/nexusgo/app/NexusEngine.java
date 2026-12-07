@@ -780,7 +780,7 @@ public final class NexusEngine {
         File meta = new File(app.getCacheDir(), "nx-" + id + ".meta");
         if (meta.exists() && file.file.exists()) {
             try {
-                JSONObject old = new JSONObject(Files.readString(meta.toPath()));
+                JSONObject old = new JSONObject(readText(meta));
                 if (old.optLong("size") == file.size && file.name.equals(old.optString("name"))) {
                     file.have = file.file.length();
                 }
@@ -791,7 +791,7 @@ public final class NexusEngine {
         side.put("name", file.name);
         side.put("size", file.size);
         side.put("mime", file.mime);
-        Files.writeString(meta.toPath(), side.toString());
+        writeText(meta, side.toString());
         incoming.put(id, file);
         holdWake(true);
         JSONObject offset = new JSONObject();
@@ -1530,7 +1530,7 @@ public final class NexusEngine {
     }
 
     private static String uniqueName(String name) {
-        String clean = name == null || name.isBlank() ? "file" : name.replaceAll("[\\\\/]", "_");
+        String clean = name == null || name.trim().isEmpty() ? "file" : name.replaceAll("[\\\\/]", "_");
         return clean;
     }
 
@@ -1608,17 +1608,35 @@ public final class NexusEngine {
     private static JSONObject readJson(File file) {
         try {
             if (!file.exists()) return null;
-            return new JSONObject(Files.readString(file.toPath()));
+            return new JSONObject(readText(file));
         } catch (Exception e) {
             return null;
         }
     }
 
+    private static String readText(File file) throws java.io.IOException {
+        StringBuilder sb = new StringBuilder();
+        try (java.io.BufferedReader in = new java.io.BufferedReader(
+            new java.io.InputStreamReader(new FileInputStream(file), StandardCharsets.UTF_8))) {
+            char[] buf = new char[4096];
+            int n;
+            while ((n = in.read(buf)) >= 0) sb.append(buf, 0, n);
+        }
+        return sb.toString();
+    }
+
+    private static void writeText(File file, String text) throws java.io.IOException {
+        try (java.io.OutputStreamWriter out = new java.io.OutputStreamWriter(
+            new FileOutputStream(file), StandardCharsets.UTF_8)) {
+            out.write(text);
+        }
+    }
+
     private static void writeAtomic(File file, String text) throws java.io.IOException {
         File tmp = new File(file.getParentFile(), file.getName() + ".tmp");
-        Files.writeString(tmp.toPath(), text);
+        writeText(tmp, text);
         if (!tmp.renameTo(file)) {
-            Files.writeString(file.toPath(), text);
+            writeText(file, text);
             tmp.delete();
         }
     }

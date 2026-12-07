@@ -16,7 +16,7 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
 
     /** The app background. NexusGo is light only, so the bars always match it. */
-    static final int BAR_COLOR = Color.parseColor("#F7F6F3");
+    static final int BAR_COLOR = Color.parseColor("#FFFFFF");
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {

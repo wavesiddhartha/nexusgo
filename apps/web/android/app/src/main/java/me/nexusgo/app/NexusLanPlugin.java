@@ -1,14 +1,20 @@
 package me.nexusgo.app;
 
 import android.Manifest;
+import android.app.Activity;
 import android.content.Intent;
 import android.content.pm.PackageManager;
+import android.graphics.Color;
+import android.net.Uri;
 import android.os.Build;
+import android.provider.MediaStore;
+import androidx.activity.result.ActivityResult;
 import androidx.core.app.ActivityCompat;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 import java.util.ArrayList;
 import java.util.List;
@@ -17,6 +23,8 @@ import java.util.concurrent.Executors;
 
 @CapacitorPlugin(name = "NexusLan")
 public class NexusLanPlugin extends Plugin {
+
+    static final String LOCAL_NETWORK = "android.permission.ACCESS_LOCAL_NETWORK";
 
     private static final ExecutorService executor = Executors.newCachedThreadPool();
     private static NexusLanPlugin ui;
@@ -73,9 +81,23 @@ public class NexusLanPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void block(PluginCall call) {
+        NexusEngine.block(call.getString("peerId", ""));
+        call.resolve();
+    }
+
+    @PluginMethod
     public void erase(PluginCall call) {
         NexusEngine.erase();
         call.resolve();
+    }
+
+    /** True when LAN traffic is allowed: always below Android 17, and on 17+ only once ACCESS_LOCAL_NETWORK is granted. */
+    @PluginMethod
+    public void localNetwork(PluginCall call) {
+        JSObject out = new JSObject();
+        out.put("granted", Build.VERSION.SDK_INT < 37 || getContext().checkSelfPermission(LOCAL_NETWORK) == PackageManager.PERMISSION_GRANTED);
+        call.resolve(out);
     }
 
     @PluginMethod
@@ -87,6 +109,10 @@ public class NexusLanPlugin extends Plugin {
             }
             if (getContext().checkSelfPermission(Manifest.permission.NEARBY_WIFI_DEVICES) != PackageManager.PERMISSION_GRANTED) {
                 need.add(Manifest.permission.NEARBY_WIFI_DEVICES);
+            }
+            // Android 17 blocks LAN sockets for apps targeting 37+ until this runtime permission is granted.
+            if (Build.VERSION.SDK_INT >= 37 && getContext().checkSelfPermission(LOCAL_NETWORK) != PackageManager.PERMISSION_GRANTED) {
+                need.add(LOCAL_NETWORK);
             }
             if (!need.isEmpty()) {
                 ActivityCompat.requestPermissions(getActivity(), need.toArray(new String[0]), 4401);
@@ -127,12 +153,68 @@ public class NexusLanPlugin extends Plugin {
 
     @PluginMethod
     public void deleteMessage(PluginCall call) {
-        work(call, () -> NexusEngine.deleteMessage(call.getString("peerId"), call.getString("id")));
+        Boolean everyone = call.getBoolean("everyone", false);
+        work(call, () -> NexusEngine.deleteMessage(call.getString("peerId"), call.getString("id"), Boolean.TRUE.equals(everyone)));
+    }
+
+    @PluginMethod
+    public void openFile(PluginCall call) {
+        if (NexusEngine.openFile(call.getString("id", ""))) call.resolve();
+        else call.reject("That file is no longer on this phone");
+    }
+
+    /** NexusGo is light only: solid bars in the app colour with dark icons. */
+    @PluginMethod
+    public void systemBars(PluginCall call) {
+        String color = call.getString("color", "#F7F6F3");
+        if (getActivity() == null) { call.resolve(); return; }
+        getActivity().runOnUiThread(() -> {
+            MainActivity.paintBars(getActivity(), Color.parseColor(color));
+            call.resolve();
+        });
     }
 
     @PluginMethod
     public void sendChat(PluginCall call) {
-        work(call, () -> NexusEngine.sendChat(call.getString("peerId"), call.getString("text", "")));
+        work(call, () -> NexusEngine.sendChat(call.getString("peerId"), call.getString("text", ""), call.getString("id")));
+    }
+
+    /** Opens the system picker and streams the chosen file natively, without passing bytes through the WebView. */
+    @PluginMethod
+    public void pickFile(PluginCall call) {
+        boolean media = "media".equals(call.getString("kind", "any"));
+        Intent intent;
+        if (media && Build.VERSION.SDK_INT >= 33) {
+            intent = new Intent(MediaStore.ACTION_PICK_IMAGES);
+            intent.setType("*/*");
+            intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[] { "image/*", "video/*" });
+        } else {
+            intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("*/*");
+            if (media) intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[] { "image/*", "video/*" });
+        }
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        startActivityForResult(call, intent, "picked");
+    }
+
+    @ActivityCallback
+    private void picked(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        Intent data = result.getData();
+        Uri uri = data == null ? null : data.getData();
+        if (result.getResultCode() != Activity.RESULT_OK || uri == null) {
+            JSObject none = new JSObject();
+            none.put("cancelled", true);
+            call.resolve(none);
+            return;
+        }
+        try {
+            getContext().getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        } catch (Exception ignored) {
+            // Not every provider offers persistable access; the send still works while the app runs.
+        }
+        call.resolve(NexusEngine.sendUri(call.getString("peerId"), uri));
     }
 
     @PluginMethod
@@ -151,7 +233,8 @@ public class NexusLanPlugin extends Plugin {
     @PluginMethod
     public void filePart(PluginCall call) {
         work(call, () -> NexusEngine.filePart(
-            call.getString("peerId"), call.getString("id"), call.getString("data", "")));
+            call.getString("peerId"), call.getString("id"), call.getString("data", ""),
+            call.getData().optLong("at", -1)));
     }
 
     @PluginMethod

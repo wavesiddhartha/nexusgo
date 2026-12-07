@@ -29,6 +29,7 @@ export interface LanEvent {
   sent?: number;
   href?: string;
   saved?: string;
+  uri?: string;
   emoji?: string;
   state?: string;
   ms?: number;
@@ -40,7 +41,7 @@ export interface LanEvent {
 }
 
 export interface LanFile {
-  name: string; mime: string; size?: number; ms?: number; href?: string; saved?: string; data?: string; thumb?: string;
+  name: string; mime: string; size?: number; ms?: number; href?: string; saved?: string; uri?: string; data?: string; thumb?: string;
 }
 export interface LanMessage {
   id: string;
@@ -59,17 +60,36 @@ export interface LanTransfer {
 }
 
 const UI_URL = 'ws://127.0.0.1:49720';
+/** 256 KB per bridge call keeps a 1 GB file to about 4,000 round trips. */
+const CHUNK = 256 * 1024;
+export const UNDO_MS = 5000;
+
+type QueuedFile = { peerId: string; file: File; ms?: number; id?: string; tries?: number };
+
+const EXT_MIME: Record<string, string> = {
+  jpg: 'image/jpeg', jpeg: 'image/jpeg', png: 'image/png', gif: 'image/gif', webp: 'image/webp', heic: 'image/heic', avif: 'image/avif',
+  mp4: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', mkv: 'video/x-matroska',
+  mp3: 'audio/mpeg', m4a: 'audio/mp4', ogg: 'audio/ogg', wav: 'audio/wav', aac: 'audio/aac',
+  pdf: 'application/pdf', zip: 'application/zip', apk: 'application/vnd.android.package-archive', txt: 'text/plain',
+};
+function mimeOf(file: File) {
+  if (file.type) return file.type;
+  const ext = file.name.split('.').pop()?.toLowerCase() || '';
+  return EXT_MIME[ext] || 'application/octet-stream';
+}
 const CACHE_KEY = 'nexus.lan.cache.v1';
+const BLOCK_KEY = 'nexus.blocked.v1';
 
 type NativeLan = {
   getState(): Promise<{ me: LanMe; peers: LanPeer[]; history?: LanEvent[] }>;
   rename(opts: { name: string }): Promise<void>;
-  sendChat(opts: { peerId: string; text: string }): Promise<void>;
+  sendChat(opts: { peerId: string; text: string; id?: string }): Promise<void>;
+  pickFile(opts: { peerId: string; kind: 'any' | 'media' }): Promise<{ cancelled?: boolean; id?: string; name?: string; size?: number; mime?: string }>;
   watching(opts: { peerId: string }): Promise<void>;
   markSeen(opts: { peerId: string }): Promise<void>;
   typing(opts: { peerId: string; on: boolean }): Promise<void>;
   fileBegin(opts: { peerId: string; id: string; name: string; mime: string; size: number; ms?: number }): Promise<void>;
-  filePart(opts: { peerId: string; id: string; data: string }): Promise<void>;
+  filePart(opts: { peerId: string; id: string; data: string; at: number }): Promise<void>;
   fileEnd(opts: { peerId: string; id: string; name: string; mime: string; size: number; ms?: number; thumb?: string; data?: string }): Promise<void>;
   fileCancel(opts: { peerId: string; id: string }): Promise<void>;
   pair(opts: { id: string; name: string; host: string; port: number }): Promise<void>;
@@ -78,13 +98,19 @@ type NativeLan = {
   receipt(opts: { peerId: string; id: string }): Promise<void>;
   requestNotifications(): Promise<void>;
   erase(): Promise<void>;
-  deleteMessage(opts: { peerId: string; id: string }): Promise<void>;
+  block(opts: { peerId: string }): Promise<void>;
+  localNetwork(): Promise<{ granted: boolean }>;
+  deleteMessage(opts: { peerId: string; id: string; everyone: boolean }): Promise<void>;
+  openFile(opts: { id: string }): Promise<void>;
   addListener(event: 'lan', cb: (ev: LanEvent) => void): Promise<PluginListenerHandle>;
 };
 
 export function useLan() {
   const [me, setMe] = useState<LanMe | null>(null);
   const [peers, setPeers] = useState<LanPeer[]>([]);
+  const [blockedIds, setBlockedIds] = useState<string[]>(() => {
+    try { return JSON.parse(localStorage.getItem(BLOCK_KEY) || '[]') as string[]; } catch { return []; }
+  });
   const [messages, setMessages] = useState<Record<string, LanMessage[]>>({});
   const [ready, setReady] = useState(false);
   const [started, setStarted] = useState(false);
@@ -92,6 +118,8 @@ export function useLan() {
   const [transfers, setTransfers] = useState<Record<string, LanTransfer>>({});
   const [typing, setTyping] = useState<Record<string, number>>({});
   const [waiting, setWaiting] = useState<{ peerId: string; name: string }[]>([]);
+  const [nativeWaiting, setNativeWaiting] = useState<Record<string, { peerId: string; name: string }>>({});
+  const [nativeFiles, setNativeFiles] = useState(false);
   const desktop = useRef<WebSocket | null>(null);
   const native = useRef(false);
   const nativeApi = useRef<NativeLan | null>(null);
@@ -101,8 +129,12 @@ export function useLan() {
   const pendingReceipts = useRef<Record<string, LanMessage['receipt']>>({});
   const offsetWaiters = useRef(new Map<string, (n: number) => void>());
   const cancelled = useRef(new Set<string>());
-  const fileQueue = useRef<{ peerId: string; file: File; ms?: number }[]>([]);
+  const fileQueue = useRef<QueuedFile[]>([]);
+  const outgoing = useRef<Record<string, QueuedFile>>({});
+  const nacks = useRef(new Map<string, number>());
   const peersRef = useRef(peers);
+  const transfersRef = useRef(transfers);
+  transfersRef.current = transfers;
   const messagesRef = useRef(messages);
   const demoRef = useRef<string | null>(null);
   const trash = useRef<Record<string, { msg: LanMessage; timer: number }>>({});
@@ -136,6 +168,26 @@ export function useLan() {
     }
     if (ev.type === 'file-offset' && ev.id) {
       offsetWaiters.current.get(ev.id)?.(ev.sent || 0);
+      return;
+    }
+    if (ev.type === 'file-waiting' && ev.id && ev.peerId) {
+      setNativeWaiting(prev => {
+        const next = { ...prev };
+        if (ev.on) next[ev.id!] = { peerId: ev.peerId!, name: ev.name || 'file' };
+        else delete next[ev.id!];
+        return next;
+      });
+      return;
+    }
+    if (ev.type === 'file-failed' && ev.id) {
+      setNativeWaiting(prev => { const next = { ...prev }; delete next[ev.id!]; return next; });
+      setTransfers(prev => { const next = { ...prev }; delete next[ev.id!]; return next; });
+      listeners.current.forEach(fn => fn(ev));
+      return;
+    }
+    if (ev.type === 'file-nack' && ev.id) {
+      nacks.current.set(ev.id, ev.sent || 0);
+      listeners.current.forEach(fn => fn(ev));
       return;
     }
     if (ev.type === 'file-cancelled' && ev.id) {
@@ -186,6 +238,7 @@ export function useLan() {
           ms: ev.ms,
           href: ev.href || localUrls.current[ev.id] || undefined,
           saved: ev.saved,
+          uri: ev.uri,
           data: typeof ev.data === 'string' ? ev.data : undefined,
           thumb,
         } : undefined,
@@ -265,6 +318,7 @@ export function useLan() {
       const { Capacitor, registerPlugin } = await import('@capacitor/core');
       if (!Capacitor.isNativePlatform()) return false;
       native.current = true;
+      setNativeFiles(true);
       const Native = registerPlugin<NativeLan>('NexusLan');
       nativeApi.current = Native;
       handle = await Native.addListener('lan', apply);
@@ -312,7 +366,7 @@ export function useLan() {
     if (!due.length) return;
     fileQueue.current = fileQueue.current.filter(item => !readyPeers.has(item.peerId));
     setWaiting(fileQueue.current.map(item => ({ peerId: item.peerId, name: item.file.name })));
-    for (const item of due) void pumpFile(item.peerId, item.file, item.ms);
+    for (const item of due) void pumpFile(item).catch(() => undefined);
     // pumpFile is stable enough for the queue flush; peers changing is the trigger.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [peers]);
@@ -329,14 +383,14 @@ export function useLan() {
         return;
       }
       if (payload.type === 'rename') await Native.rename({ name: String(payload.name) });
-      else if (payload.type === 'chat') await Native.sendChat({ peerId: String(payload.peerId), text: String(payload.text) });
+      else if (payload.type === 'chat') await Native.sendChat({ peerId: String(payload.peerId), text: String(payload.text), id: payload.id ? String(payload.id) : undefined });
       else if (payload.type === 'typing') await Native.typing({ peerId: String(payload.peerId), on: !!payload.on });
       else if (payload.type === 'file-begin') await Native.fileBegin({
         peerId: String(payload.peerId), id: String(payload.id), name: String(payload.name),
         mime: String(payload.mime || 'application/octet-stream'), size: Number(payload.size || 0), ms: Number(payload.ms || 0),
       });
       else if (payload.type === 'file-part') await Native.filePart({
-        peerId: String(payload.peerId), id: String(payload.id), data: String(payload.data || ''),
+        peerId: String(payload.peerId), id: String(payload.id), data: String(payload.data || ''), at: Number(payload.at ?? -1),
       });
       else if (payload.type === 'file-end') await Native.fileEnd({
         peerId: String(payload.peerId), id: String(payload.id), name: String(payload.name),
@@ -348,7 +402,7 @@ export function useLan() {
       else if (payload.type === 'react') await Native.react({ peerId: String(payload.peerId), id: String(payload.id), emoji: String(payload.emoji || '') });
       else if (payload.type === 'profile') await Native.profile({ about: String(payload.about || '') });
       else if (payload.type === 'receipt') await Native.receipt({ peerId: String(payload.peerId), id: String(payload.id) });
-      else if (payload.type === 'delete') await Native.deleteMessage({ peerId: String(payload.peerId), id: String(payload.id) });
+      else if (payload.type === 'delete') await Native.deleteMessage({ peerId: String(payload.peerId), id: String(payload.id), everyone: !!payload.everyone });
       return;
     }
     if (payload.type === 'watching') watchingRef.current = String(payload.peerId || '');
@@ -357,52 +411,94 @@ export function useLan() {
     ws.send(JSON.stringify(payload));
   }, []);
 
-  async function pumpFile(peerId: string, file: File, ms?: number) {
-    const id = Math.random().toString(16).slice(2, 14);
-    localUrls.current[id] = URL.createObjectURL(file);
-    const mime = file.type || 'application/octet-stream';
+  function queueFile(item: QueuedFile) {
+    if (!fileQueue.current.some(entry => entry.id === item.id)) fileQueue.current.push(item);
+    setWaiting(fileQueue.current.map(entry => ({ peerId: entry.peerId, name: entry.file.name })));
+    // If the link is still up (for example the receiver asked to resume), try again shortly.
+    window.setTimeout(() => {
+      const peer = peersRef.current.find(entry => entry.id === item.peerId);
+      if (!peer?.linked || !fileQueue.current.includes(item)) return;
+      fileQueue.current = fileQueue.current.filter(entry => entry !== item);
+      setWaiting(fileQueue.current.map(entry => ({ peerId: entry.peerId, name: entry.file.name })));
+      void pumpFile(item).catch(() => undefined);
+    }, 1500);
+  }
+
+  /** Sends one file. On a dropped link it waits for the peer and resumes from what the receiver already has. */
+  async function pumpFile(item: QueuedFile) {
+    const { peerId, file, ms } = item;
+    const id = item.id || Math.random().toString(16).slice(2, 14);
+    item.id = id;
+    item.tries = (item.tries || 0) + 1;
+    outgoing.current[id] = item;
+    if (!localUrls.current[id]) localUrls.current[id] = URL.createObjectURL(file);
+    const mime = mimeOf(file);
     const t0 = Date.now();
+    nacks.current.delete(id);
     setTransfers(prev => ({ ...prev, [id]: { id, peerId, name: file.name, sent: 0, size: file.size, t0, mine: true } }));
-    const offsetPromise = new Promise<number>(resolve => {
-      const timer = window.setTimeout(() => { offsetWaiters.current.delete(id); resolve(0); }, 1200);
+    const offsetPromise = new Promise<number>((resolve, reject) => {
+      const timer = window.setTimeout(() => { offsetWaiters.current.delete(id); reject(new Error('The other phone did not answer')); }, 10_000);
       offsetWaiters.current.set(id, n => { window.clearTimeout(timer); offsetWaiters.current.delete(id); resolve(n); });
     });
     try {
       await sendRaw({ type: 'file-begin', peerId, id, name: file.name, mime, size: file.size, ms: ms || 0 });
       let sent = await offsetPromise;
-      if (sent > file.size) sent = 0;
-      const chunk = 96 * 1024;
+      if (sent > file.size || sent < 0) sent = 0;
       while (sent < file.size) {
         if (cancelled.current.has(id)) {
           cancelled.current.delete(id);
+          delete outgoing.current[id];
           await sendRaw({ type: 'file-cancel', peerId, id });
           setTransfers(prev => { const next = { ...prev }; delete next[id]; return next; });
           return;
         }
-        const slice = file.slice(sent, Math.min(file.size, sent + chunk));
+        if (nacks.current.has(id)) throw new Error('Resuming');
+        const slice = file.slice(sent, Math.min(file.size, sent + CHUNK));
         const data = await blobToBase64(slice);
+        await sendRaw({ type: 'file-part', peerId, id, data, at: sent });
         sent += slice.size;
-        await sendRaw({ type: 'file-part', peerId, id, data });
         setTransfers(prev => ({ ...prev, [id]: { id, peerId, name: file.name, sent, size: file.size, t0, mine: true } }));
       }
       const thumb = mime.startsWith('image/') ? await imageThumb(file) : undefined;
       const audio = mime.startsWith('audio/') && file.size < 1_500_000 ? await blobToBase64(file) : undefined;
       await sendRaw({ type: 'file-end', peerId, id, name: file.name, mime, size: file.size, ms: ms || 0, thumb, audio });
+      item.tries = 0;
     } catch (err) {
       setTransfers(prev => { const next = { ...prev }; delete next[id]; return next; });
+      if (cancelled.current.has(id)) { cancelled.current.delete(id); delete outgoing.current[id]; return; }
+      if ((item.tries || 0) < 6) {
+        // The link dropped. Keep the same id so the receiver's partial file is reused.
+        queueFile(item);
+        return;
+      }
+      delete outgoing.current[id];
       throw err;
     }
   }
 
   const sendFile = async (peerId: string, file: File, ms?: number) => {
     const peer = peersRef.current.find(item => item.id === peerId);
+    const item: QueuedFile = { peerId, file, ms };
     if (!peer?.linked) {
-      fileQueue.current.push({ peerId, file, ms });
-      setWaiting(fileQueue.current.map(item => ({ peerId: item.peerId, name: item.file.name })));
+      item.id = Math.random().toString(16).slice(2, 14);
+      queueFile(item);
       return;
     }
-    await pumpFile(peerId, file, ms);
+    await pumpFile(item);
   };
+
+  // A receiver that ends up short asks for the rest. Resume from its offset.
+  useEffect(() => subscribe(ev => {
+    if (ev.type !== 'file-nack' || !ev.id) return;
+    const item = outgoing.current[ev.id];
+    if (!item) return;
+    const busy = Object.prototype.hasOwnProperty.call(transfersRef.current, ev.id);
+    if (busy) return; // the running pump sees the nack and requeues itself
+    const peer = peersRef.current.find(entry => entry.id === item.peerId);
+    if (peer?.linked) void pumpFile(item).catch(() => undefined);
+    else queueFile(item);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }), [subscribe]);
 
   const cancelTransfer = (id: string) => {
     cancelled.current.add(id);
@@ -419,21 +515,33 @@ export function useLan() {
   };
 
   const rename = (name: string) => sendRaw({ type: 'rename', name });
+  /** Optimistic: the bubble shows at once with a clock, then ticks as the network answers. */
   const sendChat = async (peerId: string, text: string) => {
+    const id = `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
+    setMessages(prev => append(prev, { id, peerId, mine: true, ts: Date.now(), text, kind: 'chat', receipt: 'queued', seen: true }));
     try {
-      await sendRaw({ type: 'chat', peerId, text });
+      await sendRaw({ type: 'chat', peerId, text, id });
     } catch (err) {
-      const id = `fail-${Date.now().toString(16)}`;
-      setMessages(prev => append(prev, {
-        id, peerId, mine: true, ts: Date.now(), text, kind: 'chat', receipt: 'failed', seen: true,
+      setMessages(prev => ({
+        ...prev,
+        [peerId]: (prev[peerId] || []).map(item => item.id === id ? { ...item, receipt: 'failed' } : item),
       }));
       throw err;
     }
+  };
+  /** Native picker plus native streaming: the bytes never cross the WebView bridge. */
+  const pickFile = async (peerId: string, kind: 'any' | 'media') => {
+    const Native = nativeApi.current;
+    if (!native.current || !Native) throw new Error('Not available here');
+    const picked = await Native.pickFile({ peerId, kind });
+    if (picked.cancelled || !picked.id) return;
+    setTransfers(prev => ({ ...prev, [picked.id!]: { id: picked.id!, peerId, name: picked.name || 'file', sent: 0, size: picked.size || 0, t0: Date.now(), mine: true } }));
   };
   const retryMessage = async (peerId: string, id: string) => {
     const msg = (messagesRef.current[peerId] || []).find(item => item.id === id);
     if (!msg?.text) return;
     setMessages(prev => ({ ...prev, [peerId]: (prev[peerId] || []).filter(item => item.id !== id) }));
+    if (native.current && nativeApi.current) void nativeApi.current.deleteMessage({ peerId, id, everyone: false }).catch(() => undefined);
     await sendChat(peerId, msg.text);
   };
   const sendTyping = (peerId: string, on: boolean) => sendRaw({ type: 'typing', peerId, on });
@@ -450,8 +558,9 @@ export function useLan() {
     setMessages(prev => ({ ...prev, [peerId]: (prev[peerId] || []).filter(item => item.id !== id) }));
     const timer = window.setTimeout(() => {
       delete trash.current[id];
-      if (everyone) void sendRaw({ type: 'delete', peerId, id }).catch(() => undefined);
-    }, 4000);
+      // "For me" is removed from this phone's saved history too, so it does not come back on restart.
+      void sendRaw({ type: 'delete', peerId, id, everyone: everyone && msg.mine }).catch(() => undefined);
+    }, UNDO_MS);
     trash.current[id] = { msg, timer };
   };
   const undoDelete = (id: string) => {
@@ -460,6 +569,22 @@ export function useLan() {
     window.clearTimeout(item.timer);
     delete trash.current[id];
     setMessages(prev => append(prev, item.msg));
+  };
+  const openFile = async (id: string) => {
+    const href = localUrls.current[id];
+    if (native.current && nativeApi.current) {
+      try { await nativeApi.current.openFile({ id }); return; } catch (err) { if (!href) throw err; }
+    }
+    if (href) window.open(href, '_blank');
+  };
+  /** Android 17+: false until the user allows Nearby devices (local network). Elsewhere always true. */
+  const localNetworkAllowed = async () => {
+    if (demoRef.current) return true;
+    const { Capacitor } = await import('@capacitor/core');
+    if (!Capacitor.isNativePlatform()) return true;
+    for (let i = 0; i < 25 && !nativeApi.current; i++) await new Promise(resolve => setTimeout(resolve, 200));
+    if (!nativeApi.current) return true;
+    try { return (await nativeApi.current.localNetwork()).granted; } catch { return true; }
   };
   const requestNotifications = async () => {
     if (demoRef.current) return;
@@ -473,7 +598,19 @@ export function useLan() {
       await new Promise(resolve => setTimeout(resolve, 120));
     }
   };
+  /** Block: the peer disappears and nothing from them is shown or accepted (native drops it at the socket). */
+  const block = async (peerId: string) => {
+    if (native.current && nativeApi.current) await nativeApi.current.block({ peerId });
+    setBlockedIds(prev => {
+      const next = prev.includes(peerId) ? prev : [...prev, peerId];
+      try { localStorage.setItem(BLOCK_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
+    setMessages(prev => { const next = { ...prev }; delete next[peerId]; return next; });
+  };
   const eraseLocal = async () => {
+    setBlockedIds([]);
+    try { localStorage.removeItem(BLOCK_KEY); } catch { /* ignore */ }
     if (native.current && nativeApi.current) await nativeApi.current.erase();
     else if (!demoRef.current) await sendRaw({ type: 'profile', about: '' });
     setMessages({});
@@ -484,9 +621,10 @@ export function useLan() {
   };
 
   return {
-    me, peers, messages, ready, started, demo, transfers, typing, waiting,
-    rename, sendChat, retryMessage, sendTyping, sendFile, cancelTransfer, sendReact, sendAbout, sendReceipt, deleteMessage, undoDelete,
-    requestNotifications, eraseLocal, subscribe, watch,
+    me, peers: peers.filter(peer => !blockedIds.includes(peer.id)), messages, ready, started, demo, transfers, typing, nativeFiles,
+    waiting: [...waiting, ...Object.values(nativeWaiting)],
+    rename, sendChat, pickFile, retryMessage, sendTyping, sendFile, cancelTransfer, sendReact, sendAbout, sendReceipt, deleteMessage, undoDelete, openFile,
+    requestNotifications, eraseLocal, subscribe, watch, block, localNetworkAllowed,
   };
 }
 

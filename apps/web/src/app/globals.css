@@ -12,8 +12,8 @@
   --bg: #f7f6f3;
   --surface: #ffffff;
   --ink: #161616;
-  --muted: #8d8d8d;
-  --faint: #b7b7b7;
+  --muted: #5c5c5c;
+  --faint: #5c5c5c;
   --line: #eceae6;
   --mine: #161616;
   --mine-ink: #ffffff;
@@ -29,6 +29,8 @@
   --sky: #d5eeff;
   --cream: #fff3d2;
   --aqua: #d4f4ee;
+  --on-mine: #d6d6d6;
+  --on-card: #3a3a3a;
   --radius: 28px;
   --shadow: 0 10px 30px rgba(22, 22, 22, 0.04);
 }
@@ -36,8 +38,8 @@ html.dark {
   --bg: #121214;
   --surface: #1c1c1f;
   --ink: #f6f5f2;
-  --muted: #a1a1a6;
-  --faint: #6e6e73;
+  --muted: #c8c8cc;
+  --faint: #c8c8cc;
   --line: #2a2a2e;
   --mine: #f6f5f2;
   --mine-ink: #121214;
@@ -51,6 +53,8 @@ html.dark {
   --sky: #1c3040;
   --cream: #3a3424;
   --aqua: #1c3834;
+  --on-mine: #3a3a3a;
+  --on-card: #f0f0f0;
   --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
 }
 
@@ -92,7 +96,11 @@ input, textarea, button, select {
 }
 .nx-in { animation: nx-in .28s ease both; }
 @media (prefers-reduced-motion: reduce) {
-  .nx-in, .animate-ping { animation: none; }
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
 }
 
 /* ── Animations ────────────────────────────────────────────────────────────── */

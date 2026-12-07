@@ -59,6 +59,12 @@ export function demoPack(scene: string): DemoPack {
     { type: 'file', peerId: nezuko, id: 'v1', name: 'Voice message', mime: 'audio/mp4', size: 84000, ms: 14000, ts: now - 1000 * 60 * 12, mine: false, seen: true },
     { type: 'file', peerId: hinata, id: 'vid', name: 'clip.mp4', mime: 'video/mp4', size: 48_000_000, ts: now - 1000 * 20, mine: true, receipt: 'sent', seen: true, thumb: clip },
   ];
+  if (scene === 'chat') {
+    events.push(
+      { type: 'chat', peerId: hinata, id: 'm6', text: 'Coming down.', ts: now - 1000 * 12, mine: true, receipt: 'delivered', seen: true },
+      { type: 'chat', peerId: hinata, id: 'm7', text: 'Leave the light on.', ts: now - 1000 * 4, mine: false, seen: true, name: 'Hinata' },
+    );
+  }
   const transfer = scene === 'files' ? {
     id: 'up1', peerId: hinata, name: 'family-album.zip', sent: 734_003_200, size: 1_610_612_736, t0: now - 42_000, mine: true,
   } : undefined;

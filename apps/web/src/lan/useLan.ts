@@ -49,7 +49,7 @@ export interface LanMessage {
   ts: number;
   text?: string;
   kind?: 'chat' | 'file' | 'system';
-  receipt?: 'queued' | 'sent' | 'delivered' | 'read';
+  receipt?: 'queued' | 'sent' | 'delivered' | 'read' | 'failed';
   seen?: boolean;
   file?: LanFile;
   reactions?: { emoji: string; mine: boolean }[];
@@ -103,8 +103,11 @@ export function useLan() {
   const cancelled = useRef(new Set<string>());
   const fileQueue = useRef<{ peerId: string; file: File; ms?: number }[]>([]);
   const peersRef = useRef(peers);
+  const messagesRef = useRef(messages);
   const demoRef = useRef<string | null>(null);
+  const trash = useRef<Record<string, { msg: LanMessage; timer: number }>>({});
   peersRef.current = peers;
+  messagesRef.current = messages;
   demoRef.current = demo;
 
   const apply = useCallback((ev: LanEvent) => {
@@ -416,7 +419,23 @@ export function useLan() {
   };
 
   const rename = (name: string) => sendRaw({ type: 'rename', name });
-  const sendChat = (peerId: string, text: string) => sendRaw({ type: 'chat', peerId, text });
+  const sendChat = async (peerId: string, text: string) => {
+    try {
+      await sendRaw({ type: 'chat', peerId, text });
+    } catch (err) {
+      const id = `fail-${Date.now().toString(16)}`;
+      setMessages(prev => append(prev, {
+        id, peerId, mine: true, ts: Date.now(), text, kind: 'chat', receipt: 'failed', seen: true,
+      }));
+      throw err;
+    }
+  };
+  const retryMessage = async (peerId: string, id: string) => {
+    const msg = (messagesRef.current[peerId] || []).find(item => item.id === id);
+    if (!msg?.text) return;
+    setMessages(prev => ({ ...prev, [peerId]: (prev[peerId] || []).filter(item => item.id !== id) }));
+    await sendChat(peerId, msg.text);
+  };
   const sendTyping = (peerId: string, on: boolean) => sendRaw({ type: 'typing', peerId, on });
   const watch = (peerId: string | null) => {
     if (peerId) markReadLocal(peerId);
@@ -426,9 +445,21 @@ export function useLan() {
   const sendAbout = (about: string) => sendRaw({ type: 'profile', about });
   const sendReceipt = (peerId: string, id: string) => sendRaw({ type: 'receipt', peerId, id });
   const deleteMessage = (peerId: string, id: string, everyone: boolean) => {
+    const msg = (messagesRef.current[peerId] || []).find(item => item.id === id);
+    if (!msg) return;
     setMessages(prev => ({ ...prev, [peerId]: (prev[peerId] || []).filter(item => item.id !== id) }));
-    if (everyone) return sendRaw({ type: 'delete', peerId, id });
-    return Promise.resolve();
+    const timer = window.setTimeout(() => {
+      delete trash.current[id];
+      if (everyone) void sendRaw({ type: 'delete', peerId, id }).catch(() => undefined);
+    }, 4000);
+    trash.current[id] = { msg, timer };
+  };
+  const undoDelete = (id: string) => {
+    const item = trash.current[id];
+    if (!item) return;
+    window.clearTimeout(item.timer);
+    delete trash.current[id];
+    setMessages(prev => append(prev, item.msg));
   };
   const requestNotifications = async () => {
     if (demoRef.current) return;
@@ -454,7 +485,7 @@ export function useLan() {
 
   return {
     me, peers, messages, ready, started, demo, transfers, typing, waiting,
-    rename, sendChat, sendTyping, sendFile, cancelTransfer, sendReact, sendAbout, sendReceipt, deleteMessage,
+    rename, sendChat, retryMessage, sendTyping, sendFile, cancelTransfer, sendReact, sendAbout, sendReceipt, deleteMessage, undoDelete,
     requestNotifications, eraseLocal, subscribe, watch,
   };
 }
@@ -471,7 +502,7 @@ function append(prev: Record<string, LanMessage[]>, msg: LanMessage) {
 }
 
 function betterReceipt(current: LanMessage['receipt'], next: LanMessage['receipt']): LanMessage['receipt'] {
-  const rank = { queued: 0, sent: 1, delivered: 2, read: 3 };
+  const rank = { failed: -1, queued: 0, sent: 1, delivered: 2, read: 3 };
   const have = current ? rank[current] : -1;
   const want = next ? rank[next] : -1;
   return want >= have ? next : current;

@@ -96,11 +96,11 @@ function onLine(socket, line, initiator) {
     peer.name = hello.name;
     peer.pub = hello.pub;
     const linkNonce = nonceBySocket.get(socket);
-    write(socket, signedProof(me, hello.nonce));
     if (!initiator) {
       const helloOut = signedHello(me, tcpPort, linkNonce);
       write(socket, helloOut);
     }
+    write(socket, signedProof(me, hello.nonce));
     return;
   }
   if (msg.type === 'proof') {
@@ -113,7 +113,7 @@ function onLine(socket, line, initiator) {
     peer.authed = true;
     peer.socket = socket;
     console.log('linked', peer.name, peer.id);
-    write(socket, { type: 'chat', id: 'smoke1', text: 'Dinner is ready', from: me.id, name: me.name, ts: Date.now() });
+    write(socket, { type: 'chat', id: `smoke-${me.id}`, text: 'Dinner is ready', from: me.id, name: me.name, ts: Date.now() });
     return;
   }
   if (msg.type === 'chat' && !msg.mine) console.log('got chat', msg.text);

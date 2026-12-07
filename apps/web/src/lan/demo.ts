@@ -102,6 +102,24 @@ export function demoPack(scene: string): DemoPack {
       { type: 'chat', peerId: hinata, id: 'm7', text: 'Leave the light on.', ts: now - 1000 * 4, mine: false, seen: true, name: 'Hinata' },
     );
   }
+  if (scene === 'features') {
+    const day = 86_400_000;
+    const at = (daysAgo: number, h: number, m: number) => { const d = new Date(now - daysAgo * day); d.setHours(h, m, 0, 0); return d.getTime(); };
+    events.push(
+      { type: 'chat', peerId: hinata, id: 'd1', text: 'Found the recipe: https://www.bbcgoodfood.com/recipes/easy-pad-thai', ts: at(3, 18, 4), mine: false, seen: true, name: 'Hinata', reactions: [{ emoji: '😋', mine: true }] },
+      { type: 'chat', peerId: hinata, id: 'd2', text: 'Perfect, I will get the noodles.', ts: at(3, 18, 6), mine: true, receipt: 'read', seen: true },
+      { type: 'file', peerId: hinata, id: 'd3', name: 'groceries.pdf', mime: 'application/pdf', size: 182_000, ts: at(3, 18, 9), mine: true, receipt: 'read', seen: true },
+      { type: 'file', peerId: hinata, id: 'd4', name: 'Voice message', mime: 'audio/wav', size: 96_000, ms: 6000, ts: at(1, 21, 30), mine: false, seen: true, href: voiceClip(6, 3), reactions: [{ emoji: '😂', mine: true }, { emoji: '😂', mine: false }] },
+      { type: 'chat', peerId: hinata, id: 'd5', text: 'Oops, wrong chat', ts: at(1, 21, 32), mine: false, seen: true, name: 'Hinata', deleted: true },
+      { type: 'chat', peerId: hinata, id: 'd6', text: 'Playlist for tomorrow: https://open.spotify.com/playlist/37i9dQZF1DX4WYpdgoIcn6', ts: at(1, 21, 40), mine: true, receipt: 'read', seen: true, reactions: [{ emoji: '❤️', mine: false }, { emoji: '🔥', mine: false }, { emoji: '👍', mine: true }] },
+      { type: 'file', peerId: hinata, id: 'd7', name: 'kitchen.jpg', mime: 'image/jpeg', size: 1_900_000, ts: at(1, 21, 44), mine: true, receipt: 'read', seen: true, thumb: clip },
+      { type: 'file', peerId: gojo, id: 'd8', name: 'tickets.pdf', mime: 'application/pdf', size: 420_000, ts: at(2, 12, 0), mine: false, seen: true },
+      { type: 'file', peerId: gojo, id: 'd9', name: 'budget.xlsx', mime: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', size: 64_000, ts: at(2, 12, 2), mine: true, receipt: 'read', seen: true },
+      { type: 'chat', peerId: hinata, id: 'd10', text: 'Love this', ts: now - 1000 * 40, mine: false, seen: true, name: 'Hinata', reactions: [{ emoji: '❤️', mine: true }, { emoji: '❤️', mine: false }, { emoji: '😮', mine: true }] },
+    );
+    for (const ev of events) if (ev.id === 'f1') ev.reactions = [{ emoji: '😍', mine: true }, { emoji: '🔥', mine: false }];
+    events.sort((a, b) => (a.ts || 0) - (b.ts || 0));
+  }
   const transfer = scene === 'files' ? {
     id: 'up1', peerId: hinata, name: 'family-album.zip', sent: 734_003_200, size: 1_610_612_736, t0: now - 42_000, mine: true,
   } : undefined;

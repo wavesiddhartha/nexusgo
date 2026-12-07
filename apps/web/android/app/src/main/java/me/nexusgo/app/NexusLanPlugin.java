@@ -158,6 +158,29 @@ public class NexusLanPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void clearChat(PluginCall call) { work(call, () -> NexusEngine.clearChat(call.getString("peerId", ""))); }
+
+    @PluginMethod
+    public void unblock(PluginCall call) { work(call, () -> NexusEngine.unblock(call.getString("peerId", ""))); }
+
+    @PluginMethod
+    public void setMute(PluginCall call) {
+        work(call, () -> NexusEngine.setMute(call.getString("peerId", ""), Boolean.TRUE.equals(call.getBoolean("on", true))));
+    }
+
+    @PluginMethod
+    public void share(PluginCall call) {
+        if (NexusEngine.share(call.getString("id", ""), call.getString("text", ""))) call.resolve();
+        else call.reject("This file is not on this phone");
+    }
+
+    @PluginMethod
+    public void storage(PluginCall call) { call.resolve(NexusEngine.storage()); }
+
+    @PluginMethod
+    public void clearCache(PluginCall call) { work(call, NexusEngine::clearCache); }
+
+    @PluginMethod
     public void openFile(PluginCall call) {
         if (NexusEngine.openFile(call.getString("id", ""))) call.resolve();
         else call.reject("That file is no longer on this phone");

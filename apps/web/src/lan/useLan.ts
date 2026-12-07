@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PluginListenerHandle } from '@capacitor/core';
 import { demoPack } from '@/lan/demo';
+import { applyDelete, withReaction } from '@/lan/model';
 
 export interface LanMe {
   id: string; name: string; about?: string; avatar?: string; host: string; port: number; rev?: number;
@@ -39,6 +40,9 @@ export interface LanEvent {
   receipt?: LanMessage['receipt'];
   reactions?: { emoji: string; mine: boolean }[];
   reply?: LanReply;
+  /** Deleted for everyone: shown as a light "Message deleted" placeholder. */
+  deleted?: boolean;
+  everyone?: boolean;
 }
 
 export interface LanFile {
@@ -46,7 +50,8 @@ export interface LanFile {
 }
 /** A quoted message. from is the quoted author's device id. */
 export interface LanReply { id: string; text: string; from: string }
-export interface LanSettings { sound: string; sounds: string[]; alerts: boolean; alertsOff: string[] }
+export interface LanSettings { sound: string; sounds: string[]; alerts: boolean; alertsOff: string[]; muted?: string[]; blocked?: string[] }
+export interface LanStorage { history: number; received: number; cache: number }
 export interface LanMessage {
   id: string;
   peerId: string;
@@ -59,6 +64,9 @@ export interface LanMessage {
   file?: LanFile;
   reactions?: { emoji: string; mine: boolean }[];
   reply?: LanReply;
+  /** Deleted for everyone: shown as a light "Message deleted" placeholder. */
+  deleted?: boolean;
+  everyone?: boolean;
 }
 export interface LanTransfer {
   id: string; peerId: string; name: string; sent: number; size: number; t0: number; mine: boolean;
@@ -113,6 +121,12 @@ type NativeLan = {
   block(opts: { peerId: string }): Promise<void>;
   localNetwork(): Promise<{ granted: boolean }>;
   deleteMessage(opts: { peerId: string; id: string; everyone: boolean }): Promise<void>;
+  clearChat(opts: { peerId: string }): Promise<void>;
+  unblock(opts: { peerId: string }): Promise<void>;
+  setMute(opts: { peerId: string; on: boolean }): Promise<void>;
+  storage(): Promise<LanStorage>;
+  clearCache(): Promise<void>;
+  share(opts: { id?: string; text?: string }): Promise<void>;
   openFile(opts: { id: string }): Promise<void>;
   addListener(event: 'lan', cb: (ev: LanEvent) => void): Promise<PluginListenerHandle>;
 };
@@ -166,12 +180,17 @@ export function useLan() {
       return;
     }
     if (ev.type === 'delete' && ev.id) {
+      const everyone = !!ev.everyone;
       setMessages(prev => {
         const next = { ...prev };
         const ids = ev.peerId ? [ev.peerId] : Object.keys(next);
-        for (const key of ids) next[key] = (next[key] || []).filter(item => item.id !== ev.id);
+        for (const key of ids) next[key] = applyDelete(next[key] || [], ev.id!, everyone);
         return next;
       });
+      return;
+    }
+    if (ev.type === 'clear' && ev.peerId) {
+      setMessages(prev => ({ ...prev, [ev.peerId!]: [] }));
       return;
     }
     if (ev.type === 'typing' && ev.peerId) {
@@ -244,7 +263,8 @@ export function useLan() {
         receipt: ev.mine ? (ev.receipt || pendingReceipts.current[ev.id] || 'sent') : undefined,
         reactions: ev.reactions,
         reply: ev.reply && typeof ev.reply === 'object' ? ev.reply : undefined,
-        file: ev.type === 'file' ? {
+        deleted: ev.deleted ? true : undefined,
+        file: ev.type === 'file' && !ev.deleted ? {
           name: ev.name || 'file',
           mime: ev.mime || 'application/octet-stream',
           size: ev.size,
@@ -582,9 +602,14 @@ export function useLan() {
   const deleteMessage = (peerId: string, id: string, everyone: boolean) => {
     const msg = (messagesRef.current[peerId] || []).find(item => item.id === id);
     if (!msg) return;
-    setMessages(prev => ({ ...prev, [peerId]: (prev[peerId] || []).filter(item => item.id !== id) }));
+    // A file still moving is cancelled first; a queued one never starts.
+    if (transfersRef.current[id]) cancelTransfer(id);
+    const wide = everyone && msg.mine && !msg.deleted;
+    setMessages(prev => ({ ...prev, [peerId]: wide ? applyDelete(prev[peerId] || [], id, true) : (prev[peerId] || []).filter(item => item.id !== id) }));
     const timer = window.setTimeout(() => {
       delete trash.current[id];
+      const url = localUrls.current[id];
+      if (url) { URL.revokeObjectURL(url); delete localUrls.current[id]; }
       // "For me" is removed from this phone's saved history too, so it does not come back on restart.
       void sendRaw({ type: 'delete', peerId, id, everyone: everyone && msg.mine }).catch(() => undefined);
     }, UNDO_MS);
@@ -595,7 +620,12 @@ export function useLan() {
     if (!item) return;
     window.clearTimeout(item.timer);
     delete trash.current[id];
-    setMessages(prev => append(prev, item.msg));
+    setMessages(prev => {
+      const list = prev[item.msg.peerId] || [];
+      return list.some(entry => entry.id === id)
+        ? { ...prev, [item.msg.peerId]: list.map(entry => (entry.id === id ? item.msg : entry)) }
+        : append(prev, item.msg);
+    });
   };
   const openFile = async (id: string) => {
     const href = localUrls.current[id];
@@ -649,6 +679,31 @@ export function useLan() {
     await nativeApi.current.nudge({ peerId });
   };
   const dismissAlert = async (peerId: string) => { if (native.current && nativeApi.current) await nativeApi.current.dismissAlert({ peerId }); };
+  /** Delete chat: all messages with this person leave this phone. */
+  const clearChat = async (peerId: string) => {
+    if (native.current && nativeApi.current) await nativeApi.current.clearChat({ peerId });
+    setMessages(prev => ({ ...prev, [peerId]: [] }));
+  };
+  const unblock = async (peerId: string) => {
+    if (native.current && nativeApi.current) await nativeApi.current.unblock({ peerId });
+    setBlockedIds(prev => {
+      const next = prev.filter(id => id !== peerId);
+      try { localStorage.setItem(BLOCK_KEY, JSON.stringify(next)); } catch { /* ignore */ }
+      return next;
+    });
+  };
+  const setMute = async (peerId: string, on: boolean) => { if (native.current && nativeApi.current) await nativeApi.current.setMute({ peerId, on }); };
+  const storage = async (): Promise<LanStorage | null> => {
+    if (demoRef.current) return { history: 182_000, received: 64_300_000, cache: 3_400_000 };
+    if (!native.current || !nativeApi.current) return null;
+    try { return await nativeApi.current.storage(); } catch { return null; }
+  };
+  const share = async (target: { id?: string; text?: string }) => {
+    if (native.current && nativeApi.current) { await nativeApi.current.share(target); return; }
+    if (target.text && navigator.share) await navigator.share({ text: target.text });
+    else throw new Error('Sharing works in the phone app');
+  };
+  const clearCache = async () => { if (native.current && nativeApi.current) await nativeApi.current.clearCache(); };
   const eraseLocal = async () => {
     setBlockedIds([]);
     try { localStorage.removeItem(BLOCK_KEY); } catch { /* ignore */ }
@@ -662,9 +717,9 @@ export function useLan() {
   };
 
   return {
-    me, peers: peers.filter(peer => !blockedIds.includes(peer.id)), messages, ready, started, demo, transfers, typing, nativeFiles,
+    me, peers: peers.filter(peer => !blockedIds.includes(peer.id)), blockedPeers: peers.filter(peer => blockedIds.includes(peer.id)), blockedIds, messages, ready, started, demo, transfers, typing, nativeFiles,
     waiting: [...waiting, ...Object.values(nativeWaiting)],
-    rename, sendChat, pickFile, retryMessage, sendTyping, sendFile, cancelTransfer, sendReact, sendAbout, sendAvatar, sendReceipt, deleteMessage, undoDelete, openFile,
+    rename, sendChat, pickFile, retryMessage, sendTyping, sendFile, cancelTransfer, sendReact, sendAbout, sendAvatar, sendReceipt, deleteMessage, undoDelete, openFile, clearChat, unblock, setMute, storage, clearCache, share,
     requestNotifications, eraseLocal, subscribe, watch, block, localNetworkAllowed,
     settings, setSound, previewSound, setAlerts, setPeerAlerts, nudge, dismissAlert, isNative: () => native.current,
   };
@@ -688,10 +743,6 @@ function betterReceipt(current: LanMessage['receipt'], next: LanMessage['receipt
   return want >= have ? next : current;
 }
 
-function withReaction(message: LanMessage, emoji: string, mine: boolean): LanMessage {
-  const rest = (message.reactions || []).filter(item => item.mine !== mine);
-  return { ...message, reactions: emoji ? [...rest, { emoji, mine }] : rest };
-}
 
 function blobToBase64(blob: Blob): Promise<string> {
   return new Promise((resolve, reject) => {

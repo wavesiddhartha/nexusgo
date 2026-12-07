@@ -10,11 +10,11 @@
     "open:ios": "cap open ios",
     "start": "next start",
     "lint": "next lint",
-    "type-check": "tsc --noEmit"
+    "type-check": "tsc --noEmit",
+    "test": "node --test tests/*.test.mjs",
+    "test:android": "cd android && ./gradlew testDebugUnitTest"
   },
   "dependencies": {
-    "@astryxdesign/core": "0.7.19",
-    "@astryxdesign/theme-neutral": "0.7.19",
     "@capacitor/app": "^9.0.2",
     "@capacitor/core": "^9.1.0",
     "@capacitor/splash-screen": "^9.0.2",
@@ -23,7 +23,6 @@
     "clsx": "^2.1.1",
     "framer-motion": "^11.3.0",
     "immer": "^10.1.1",
-    "lucide-react": "^1.88.0",
     "nanoid": "^5.0.7",
     "next": "^15.1.7",
     "qrcode": "^1.5.3",

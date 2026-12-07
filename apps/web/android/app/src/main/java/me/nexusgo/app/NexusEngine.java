@@ -342,13 +342,9 @@ public final class NexusEngine {
 
     static void react(String peerId, String id, String emoji) throws Exception {
         Peer peer = requireKnown(peerId);
-        JSONObject msg = new JSONObject();
-        msg.put("type", "react");
-        msg.put("id", id);
-        msg.put("emoji", emoji == null ? "" : emoji);
-        msg.put("from", myId);
-        deliver(peer, msg, false);
-        applyReaction(id, emoji == null ? "" : emoji, true);
+        deliver(peer, HistoryOps.reactFrame(id, emoji, myId), false);
+        synchronized (history) { HistoryOps.applyReaction(history, id, emoji == null ? "" : emoji, true); }
+        saveHistory();
         JSObject ev = new JSObject();
         ev.put("type", "react");
         ev.put("peerId", peerId);
@@ -358,23 +354,115 @@ public final class NexusEngine {
         emit(ev);
     }
 
+    /**
+     * Delete for me removes the entry and this phone's stored copy of a received file.
+     * Delete for everyone (own messages only) leaves a "Message deleted" placeholder on both
+     * phones; the frame is queued if the peer is away so it still lands later.
+     */
     static void deleteMessage(String peerId, String id, boolean everyone) throws Exception {
         if (id == null || id.isEmpty()) return;
-        boolean mine = isMine(id);
-        removeHistory(id);
+        boolean wide = everyone && isMine(id);
+        JSONObject before;
+        synchronized (history) {
+            before = wide ? HistoryOps.tombstone(history, id, null, false) : HistoryOps.remove(history, id);
+        }
+        synchronized (outbox) { outbox.removeIf(item -> id.equals(item.optString("id"))); }
+        saveHistory();
+        saveOutbox();
+        dropFile(HistoryOps.ownedFile(before));
         JSObject ev = new JSObject();
         ev.put("type", "delete");
         ev.put("peerId", peerId == null ? "" : peerId);
         ev.put("id", id);
+        ev.put("everyone", wide);
         emit(ev);
-        if (!everyone || !mine) return;
+        if (!wide) return;
         Peer peer = peers.get(peerId);
         if (peer == null) return;
-        JSONObject msg = new JSONObject();
-        msg.put("type", "delete");
-        msg.put("id", id);
-        msg.put("from", myId);
-        deliver(peer, msg, true);
+        deliver(peer, HistoryOps.deleteFrame(id, myId), true);
+    }
+
+    /** Delete chat: every message with this person goes from this phone. Saved downloads stay. */
+    static void clearChat(String peerId) {
+        if (peerId == null || peerId.isEmpty()) return;
+        synchronized (history) { HistoryOps.clearPeer(history, peerId); }
+        synchronized (outbox) { outbox.removeIf(item -> peerId.equals(item.optString("peerId"))); }
+        saveHistory();
+        saveOutbox();
+        JSObject ev = new JSObject();
+        ev.put("type", "clear");
+        ev.put("peerId", peerId);
+        emit(ev);
+    }
+
+    /** Removes the Downloads entry or app file this phone made for a received file. */
+    private static void dropFile(String uri) {
+        if (uri == null || app == null) return;
+        try {
+            if (uri.startsWith("file://")) {
+                File file = new File(Uri.parse(uri).getPath());
+                String path = file.getCanonicalPath();
+                File ext = app.getExternalFilesDir(null);
+                boolean ours = path.startsWith(app.getFilesDir().getCanonicalPath()) || path.startsWith(app.getCacheDir().getCanonicalPath())
+                    || (ext != null && path.startsWith(ext.getCanonicalPath()));
+                if (ours) file.delete();
+            } else {
+                app.getContentResolver().delete(Uri.parse(uri), null, null);
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "drop file " + e.getMessage());
+        }
+    }
+
+    static void unblock(String peerId) {
+        if (peerId == null) return;
+        blocked.remove(peerId);
+        saveBlocked();
+        emitState();
+    }
+
+    static java.util.Set<String> muted() { return new java.util.HashSet<>(prefs().getStringSet("muted", new java.util.HashSet<>())); }
+
+    /** Mute: no banner or tone for this person's messages. Alerts are separate. */
+    static void setMute(String peerId, boolean on) {
+        java.util.Set<String> set = muted();
+        if (on) set.add(peerId); else set.remove(peerId);
+        prefs().edit().putStringSet("muted", set).apply();
+    }
+
+    private static long sizeOf(File file) {
+        if (file == null || !file.exists()) return 0;
+        if (file.isFile()) return file.length();
+        long total = 0;
+        File[] kids = file.listFiles();
+        if (kids != null) for (File kid : kids) total += sizeOf(kid);
+        return total;
+    }
+
+    /** Space used: chat history, inline voice notes and thumbnails, received files, and the cache. */
+    static JSObject storage() {
+        JSObject ret = new JSObject();
+        long received = 0;
+        synchronized (history) {
+            for (JSONObject ev : history) if (!ev.optBoolean("mine") && !ev.optString("uri").isEmpty()) received += ev.optLong("size", 0);
+        }
+        ret.put("history", new File(app.getFilesDir(), "history.json").length());
+        ret.put("received", received);
+        ret.put("cache", sizeOf(app.getCacheDir()));
+        return ret;
+    }
+
+    /** Clears temporary files. Refuses while a file is moving so nothing in flight is cut. */
+    static void clearCache() throws Exception {
+        if (!incoming.isEmpty() || !outStreams.isEmpty()) throw new Exception("Wait for transfers to finish");
+        File[] kids = app.getCacheDir().listFiles();
+        if (kids != null) for (File kid : kids) deleteTree(kid);
+    }
+
+    private static void deleteTree(File file) {
+        File[] kids = file.listFiles();
+        if (kids != null) for (File kid : kids) deleteTree(kid);
+        file.delete();
     }
 
     private static boolean isMine(String id) {
@@ -382,6 +470,39 @@ public final class NexusEngine {
             for (JSONObject ev : history) if (id.equals(ev.optString("id"))) return ev.optBoolean("mine");
         }
         return false;
+    }
+
+    /** Share sheet for a link (text) or a stored file. Returns false when there is nothing to share. */
+    static boolean share(String id, String text) {
+        try {
+            Intent send = new Intent(Intent.ACTION_SEND);
+            if (text != null && !text.isEmpty()) {
+                send.setType("text/plain");
+                send.putExtra(Intent.EXTRA_TEXT, text);
+            } else {
+                String uri = null;
+                String mime = "*/*";
+                synchronized (history) {
+                    JSONObject ev = HistoryOps.find(history, id);
+                    if (ev != null && !ev.optString("uri").isEmpty()) { uri = ev.optString("uri"); mime = ev.optString("mime", "*/*"); }
+                }
+                if (uri == null) return false;
+                Uri target = Uri.parse(uri);
+                if ("file".equals(target.getScheme())) {
+                    target = androidx.core.content.FileProvider.getUriForFile(app, app.getPackageName() + ".fileprovider", new File(target.getPath()));
+                }
+                send.setType(mime.isEmpty() ? "*/*" : mime);
+                send.putExtra(Intent.EXTRA_STREAM, target);
+                send.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            }
+            Intent chooser = Intent.createChooser(send, "Share");
+            chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            app.startActivity(chooser);
+            return true;
+        } catch (Exception e) {
+            Log.w(TAG, "share " + e.getMessage());
+            return false;
+        }
     }
 
     /** Opens a received file in another app. Returns false when the file is gone. */
@@ -891,24 +1012,13 @@ public final class NexusEngine {
                 emit(ev);
                 return;
             }
-            if ("react".equals(type)) {
-                applyReaction(msg.optString("id"), msg.optString("emoji", ""), false);
-                JSObject ev = new JSObject();
-                ev.put("type", "react");
-                ev.put("peerId", peer.id);
-                ev.put("id", msg.optString("id"));
-                ev.put("emoji", msg.optString("emoji", ""));
-                ev.put("mine", false);
-                emit(ev);
-                return;
-            }
-            if ("delete".equals(type)) {
-                if (!removeTheirs(peer.id, msg.optString("id"))) return;
-                JSObject ev = new JSObject();
-                ev.put("type", "delete");
-                ev.put("peerId", peer.id);
-                ev.put("id", msg.optString("id"));
-                emit(ev);
+            if ("react".equals(type) || "delete".equals(type)) {
+                HistoryOps.Inbound result;
+                synchronized (history) { result = HistoryOps.inbound(history, peer.id, msg); }
+                if (result == null) return;
+                saveHistory();
+                dropFile(result.file);
+                emit(JSObject.fromJSONObject(result.event));
                 return;
             }
             if ("chat".equals(type)) {
@@ -1762,33 +1872,6 @@ public final class NexusEngine {
         saveHistory();
     }
 
-    private static void applyReaction(String id, String emoji, boolean mine) {
-        synchronized (history) {
-            for (JSONObject ev : history) {
-                if (!id.equals(ev.optString("id"))) continue;
-                try {
-                    JSONArray arr = ev.optJSONArray("reactions");
-                    JSONArray next = new JSONArray();
-                    if (arr != null) {
-                        for (int i = 0; i < arr.length(); i++) {
-                            JSONObject r = arr.getJSONObject(i);
-                            if (r.optBoolean("mine") == mine) continue;
-                            next.put(r);
-                        }
-                    }
-                    if (emoji != null && !emoji.isEmpty()) {
-                        JSONObject r = new JSONObject();
-                        r.put("emoji", emoji);
-                        r.put("mine", mine);
-                        next.put(r);
-                    }
-                    ev.put("reactions", next);
-                } catch (Exception ignored) {}
-            }
-        }
-        saveHistory();
-    }
-
     private static JSObject eventOf(JSONObject msg, String peerId, boolean mine) throws Exception {
         JSObject ev = new JSObject();
         ev.put("type", "chat");
@@ -2230,6 +2313,12 @@ public final class NexusEngine {
         JSArray off = new JSArray();
         for (String id : alertsOff()) off.put(id);
         ret.put("alertsOff", off);
+        JSArray mute = new JSArray();
+        for (String id : muted()) mute.put(id);
+        ret.put("muted", mute);
+        JSArray blockedList = new JSArray();
+        for (String id : blocked) blockedList.put(id);
+        ret.put("blocked", blockedList);
         return ret;
     }
 
@@ -2328,6 +2417,7 @@ public final class NexusEngine {
 
     private static void notifyMessage(Peer peer, String body, boolean file) {
         if (app == null) return;
+        if (muted().contains(peer.id)) return;
         if (foreground) {
             // In the app but not in this chat: play the chosen tone instead of a banner.
             if (!file) playTone(currentSound());

@@ -1,5 +1,7 @@
 'use client';
 
+import { VinylLogo } from '@/components/lan/Logo';
+
 /** First run: the wordmark, one field for a name, one black button. */
 export function IntroSheet({
   name, onName, onContinue,
@@ -13,7 +15,8 @@ export function IntroSheet({
   return (
     <div className="nexus-rise fixed inset-0 z-[60] flex flex-col" style={{ background: 'var(--paper)', color: 'var(--ink)' }}>
       <div className="flex-1 overflow-y-auto px-5" style={{ paddingTop: 'calc(var(--safe-top) + 40px)' }}>
-        <h1 className="nx-wordmark text-[34px]" aria-label="NexusGo">NexusGo</h1>
+        <VinylLogo size={72} />
+        <h1 className="nx-wordmark mt-5 text-[34px]" aria-label="NexusGo">NexusGo</h1>
         <p className="mt-3 max-w-[300px] text-[16px] leading-relaxed" style={{ color: 'var(--ink-soft)' }}>
           No sign-up, no number. Only people on your Wi‑Fi can see you.
         </p>

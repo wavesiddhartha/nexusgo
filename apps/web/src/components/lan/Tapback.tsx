@@ -16,8 +16,11 @@ const ROW_H = 48;
  * standard emoji sits above it and the actions list below. Fades and a short slide only.
  */
 export function Tapback({
-  msg, rect, mine, myReaction, onClose, onReact, onReply, onCopy, onInfo, onOpen, onRetry, onDelete,
+  msg, rect, mine, myReaction, onClose, onReact, onReply, onCopy, onInfo, onOpen, onRetry, onDelete, quick = REACTIONS as unknown as string[], onMore, onSelect,
 }: {
+  quick?: string[];
+  onMore?: () => void;
+  onSelect?: () => void;
   msg: LanMessage;
   rect: DOMRect;
   mine: boolean;
@@ -43,6 +46,7 @@ export function Tapback({
     ...(onOpen ? [{ icon: 'open' as IconName, label: 'Open', run: onOpen }] : []),
     ...(onRetry ? [{ icon: 'reload' as IconName, label: 'Send again', run: onRetry }] : []),
     { icon: 'information-circle', label: 'Info', run: onInfo },
+    ...(onSelect ? [{ icon: 'checkmark-circle' as IconName, label: 'Select', run: onSelect }] : []),
     { icon: 'trash', label: 'Delete', run: onDelete, danger: true },
   ];
 
@@ -102,10 +106,10 @@ export function Tapback({
           background: 'var(--surface)', border: '1px solid var(--line)', boxShadow: '0 8px 28px rgba(0,0,0,0.08)',
           animation: 'nexus-spring 220ms var(--ease) both',
         }}>
-        {REACTIONS.map((emoji, index) => {
+        {quick.map((emoji, index) => {
           const on = picked === emoji;
           return (
-            <button key={emoji} type="button" aria-label={`React: ${reactionLabel(emoji)}`} aria-pressed={on}
+            <button key={emoji} type="button" aria-label={`React: ${reactionLabel(emoji) === 'Reaction' ? emoji : reactionLabel(emoji)}`} aria-pressed={on}
               onClick={() => { setPicked(on ? '' : emoji); onReact(emoji); close(); }}
               className="relative isolate flex h-11 w-11 items-center justify-center rounded-full text-[26px] leading-none active:opacity-50"
               style={{ animation: `nexus-pop 220ms ${index * 15}ms var(--ease) both` }}>
@@ -114,6 +118,12 @@ export function Tapback({
             </button>
           );
         })}
+        {onMore && (
+          <button type="button" aria-label="More reactions" onClick={() => close(onMore)}
+            className="ml-0.5 flex h-10 w-10 items-center justify-center rounded-full active:opacity-50" style={{ background: 'var(--fill)', color: 'var(--ink)', animation: 'nexus-pop 220ms 90ms var(--ease) both' }}>
+            <Icon name="add" size={22} />
+          </button>
+        )}
       </div>
       {/* Actions */}
       <div className="absolute w-[220px] overflow-hidden rounded-[18px]" onClick={event => event.stopPropagation()}

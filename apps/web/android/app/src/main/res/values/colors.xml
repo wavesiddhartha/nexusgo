@@ -4,4 +4,5 @@
     <color name="colorPrimaryDark">#161616</color>
     <color name="colorAccent">#D9F3E4</color>
     <color name="white">#F7F6F3</color>
+    <color name="nexus_bg">#F7F6F3</color>
 </resources>

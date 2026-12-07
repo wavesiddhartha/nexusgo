@@ -11,6 +11,10 @@ const config: CapacitorConfig = {
     preferredContentMode: 'mobile',
   },
   plugins: {
+    // Light only: dark status and navigation icons on the warm off-white background.
+    SystemBars: {
+      style: 'LIGHT',
+    },
     SplashScreen: {
       launchAutoHide: true,
       launchShowDuration: 600,

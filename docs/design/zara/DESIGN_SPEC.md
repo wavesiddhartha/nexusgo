@@ -43,6 +43,21 @@ Sources:
   - things: 🍓 🥑 🍩 🎧 🎨 🪴
 
   Initials are also an option. The emoji or initials sit on one of 8 pastel discs: cloud #EEEEEE, peach #FFE2D1, lemon #FFF1BF, mint #D6F2E1, aqua #D3F1F0, sky #DCEAFF, lilac #E8E1FF, pink #FFDDEA. The choice syncs as `e<n>.<colour>` or `i.<colour>` in hello and profile, which fits the engine's `[a-z0-9.]{1,24}` limit. Chats, chat headers, pins and alerts all show it.
+- **Voice notes (10:35 PM NPT).**
+  - **Recording bar**, 44px tall in the composer row:
+    - a red Trash2 icon (22px in a 44px hit area);
+    - a grey pill holding a red dot that pulses gently (1.2s opacity, off when reduce-motion is set), the timer in tabular numbers, and a live waveform;
+    - a pause button that stops recording and opens the preview;
+    - a 44px black round send button with an arrow-up icon.
+  - **Live waveform:** an AnalyserNode reads the mic level (RMS), smoothed, as one 3px rounded bar every 70ms. New bars come in from the right.
+  - **Preview:** a play/pause button, a waveform you can tap or drag to scrub, and the time, with the same red trash and black send.
+  - **Delete:** deleting a clip longer than 1s shows an undo toast, and Undo reopens the preview.
+  - **Bubble:**
+    - a round play button: white on mine, black on theirs;
+    - the clip's real waveform, decoded once and cached, scrubbable;
+    - the duration, which counts down while playing;
+    - a 1× / 1.5× / 2× speed chip.
+  - Mine voice notes are black bubbles like mine texts.
 - **Icon:** an Inter 600 "N", white on black (`icon.py`).
 
 # NexusGo design spec: editorial monochrome (Dec 7, 2026)

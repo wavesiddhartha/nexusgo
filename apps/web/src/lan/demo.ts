@@ -24,6 +24,37 @@ const clip = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3
   <path d="M40 300c120-20 200 20 320 0s160-30 240 10v50H40z" fill="#5b4dff" opacity="0.9"/>
 </svg>`)}`;
 
+/** A short speech-like clip (syllable bursts of a few mixed tones) as a WAV data URL, so demo voice notes really play. */
+function voiceClip(seconds: number, seed: number) {
+  const rate = 8000;
+  const n = Math.floor(rate * seconds);
+  const bytes = new Uint8Array(44 + n * 2);
+  const view = new DataView(bytes.buffer);
+  const text = (at: number, value: string) => { for (let i = 0; i < value.length; i++) bytes[at + i] = value.charCodeAt(i); };
+  text(0, 'RIFF'); view.setUint32(4, 36 + n * 2, true); text(8, 'WAVEfmt '); view.setUint32(16, 16, true); view.setUint16(20, 1, true);
+  view.setUint16(22, 1, true); view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true); view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+  text(36, 'data'); view.setUint32(40, n * 2, true);
+  let h = seed;
+  const rnd = () => { h = (Math.imul(h, 1103515245) + 12345) >>> 0; return h / 4294967296; };
+  let t = 0;
+  while (t < n) {
+    const len = Math.floor(rate * (0.12 + rnd() * 0.28));
+    const gap = Math.floor(rate * (rnd() < 0.2 ? 0.35 : 0.05 + rnd() * 0.08));
+    const amp = 0.25 + rnd() * 0.6;
+    const f = 140 + rnd() * 120;
+    for (let i = 0; i < len && t + i < n; i++) {
+      const env = Math.sin((Math.PI * i) / len);
+      const x = (t + i) / rate;
+      const v = amp * env * (0.6 * Math.sin(2 * Math.PI * f * x) + 0.3 * Math.sin(2 * Math.PI * f * 2.02 * x) + 0.1 * Math.sin(2 * Math.PI * f * 3.1 * x));
+      view.setInt16(44 + (t + i) * 2, Math.max(-1, Math.min(1, v)) * 32000, true);
+    }
+    t += len + gap;
+  }
+  let bin = '';
+  for (let i = 0; i < bytes.length; i++) bin += String.fromCharCode(bytes[i]);
+  return `data:audio/wav;base64,${btoa(bin)}`;
+}
+
 export interface DemoPack {
   me: LanMe;
   peers: LanPeer[];
@@ -59,6 +90,12 @@ export function demoPack(scene: string): DemoPack {
     { type: 'file', peerId: nezuko, id: 'v1', name: 'Voice message', mime: 'audio/mp4', size: 84000, ms: 14000, ts: now - 1000 * 60 * 12, mine: false, seen: true },
     { type: 'file', peerId: hinata, id: 'vid', name: 'clip.mp4', mime: 'video/mp4', size: 48_000_000, ts: now - 1000 * 20, mine: true, receipt: 'sent', seen: true, thumb: clip },
   ];
+  if (scene === 'voice') {
+    events.push(
+      { type: 'file', peerId: hinata, id: 'vh1', name: 'Voice message', mime: 'audio/wav', size: 112_000, ms: 7000, ts: now - 1000 * 15, mine: false, seen: true, href: voiceClip(7, 7) },
+      { type: 'file', peerId: hinata, id: 'vm1', name: 'Voice message', mime: 'audio/wav', size: 64_000, ms: 4000, ts: now - 1000 * 6, mine: true, receipt: 'read', seen: true, href: voiceClip(4, 42) },
+    );
+  }
   if (scene === 'chat') {
     events.push(
       { type: 'chat', peerId: hinata, id: 'm6', text: 'Coming down.', ts: now - 1000 * 12, mine: true, receipt: 'delivered', seen: true },

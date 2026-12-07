@@ -7,6 +7,7 @@ import { Tapback, REACTIONS } from '@/components/lan/Tapback';
 import { reactionKey } from '@/components/lan/reactions';
 import { IntroSheet } from '@/components/lan/IntroSheet';
 import { InAppLegal } from '@/components/lan/InAppLegal';
+import { VoiceNote, VoiceRecorder, formatVoice, type VoiceClip } from '@/components/lan/Voice';
 import { Avatar, AVATAR_COLORS, AVATAR_COLOR_KEYS, AVATAR_EMOJI, avatarKey, initialsOf, parseAvatar, type AvatarPick } from '@/components/lan/Avatar';
 import { CoachMark, useTip } from '@/components/lan/Coach';
 import { Icon, type IconName } from '@/components/lan/Icon';
@@ -569,16 +570,12 @@ function ChatView({
     node.scrollIntoView({ behavior: 'smooth', block: 'center' });
     node.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 700, easing: 'ease-out' });
   }
-  const [recording, setRecording] = useState(false);
-  const [elapsed, setElapsed] = useState(0);
+  const [voice, setVoice] = useState<{ restore?: VoiceClip } | null>(null);
   const [atBottom, setAtBottom] = useState(true);
   const [unseen, setUnseen] = useState(0);
   const fileRef = useRef<HTMLInputElement>(null);
   const photoRef = useRef<HTMLInputElement>(null);
   const scroller = useRef<HTMLDivElement>(null);
-  const rec = useRef<MediaRecorder | null>(null);
-  const recTimer = useRef(0);
-  const discard = useRef(false);
   const typeTimer = useRef(0);
   const hold = useRef(0);
   const held = useRef(false);
@@ -633,33 +630,6 @@ function ChatView({
     setAttach(false);
     if (onPick) onPick(kind);
     else (kind === 'media' ? photoRef : fileRef).current?.click();
-  }
-
-  async function startVoice() {
-    try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }, video: false });
-      const types = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm'];
-      const mime = types.find(item => MediaRecorder.isTypeSupported(item)) || '';
-      const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
-      const chunks: Blob[] = [];
-      const started = Date.now();
-      recorder.ondataavailable = event => { if (event.data.size) chunks.push(event.data); };
-      recorder.onstop = () => {
-        stream.getTracks().forEach(track => track.stop());
-        window.clearInterval(recTimer.current);
-        const blob = new Blob(chunks, { type: recorder.mimeType || mime || 'audio/mp4' });
-        if (!discard.current && blob.size > 0) onFile(new File([blob], 'Voice message', { type: blob.type }), Date.now() - started);
-        discard.current = false;
-        setRecording(false);
-      };
-      recorder.start(200);
-      rec.current = recorder;
-      setRecording(true);
-      setElapsed(0);
-      recTimer.current = window.setInterval(() => setElapsed(Date.now() - started), 200);
-    } catch (err) {
-      toast.error(err instanceof Error && err.name === 'NotAllowedError' ? 'Allow the microphone to record' : 'Microphone is unavailable');
-    }
   }
 
   function submit() {
@@ -753,7 +723,7 @@ function ChatView({
           const isMedia = !!msg.file;
           const jumbo = !msg.file && isEmojiOnly(msg.text || '');
           // Mine: black with white text. Theirs: soft grey, no line. Round, tighter where bubbles join.
-          const solid = msg.mine && !isMedia;
+          const solid = msg.mine && (!isMedia || !!msg.file?.mime.startsWith('audio/'));
           const bg = jumbo ? 'transparent' : solid ? 'var(--mine)' : 'var(--theirs)';
           const ink = solid ? 'var(--mine-ink)' : 'var(--ink)';
           const edge = 'none';
@@ -891,16 +861,14 @@ function ChatView({
       <form className="relative flex items-end gap-2 border-t px-[10px] pt-2" style={{ paddingBottom: 'calc(var(--safe-bottom) + 8px)', background: 'var(--surface)', borderColor: 'var(--line)' }} onSubmit={event => { event.preventDefault(); submit(); }}>
         <input ref={fileRef} type="file" className="hidden" onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) onFile(file); }} />
         <input ref={photoRef} type="file" accept="image/*,video/*" className="hidden" onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) onFile(file); }} />
-        {recording ? (
-          <>
-            <button type="button" aria-label="Discard voice note" onClick={() => { discard.current = true; rec.current?.stop(); }} className="nexus-press flex h-11 w-11 shrink-0 items-center justify-center" style={{ color: 'var(--ink)' }}><Icon name="trash" size={22} /></button>
-            <div className="flex h-11 flex-1 items-center gap-2 rounded-full px-4 text-[16px]" style={{ background: 'var(--fill)' }}>
-              <span className="nexus-dot h-2 w-2 rounded-full" style={{ background: 'var(--ink)' }} />
-              <span className="tabular-nums font-normal">{formatVoice(elapsed)}</span>
-              <span className="nx-micro ml-auto" style={{ color: 'var(--faint)' }}>Recording</span>
-            </div>
-            <button type="button" aria-label="Send voice note" onClick={() => rec.current?.stop()} className="nx-btn nx-btn-primary nexus-pop h-11 shrink-0 px-4">Send</button>
-          </>
+        {voice ? (
+          <VoiceRecorder key={voice.restore ? 'restore' : 'new'} restore={voice.restore}
+            onSend={clip => { setVoice(null); onFile(new File([clip.blob], 'Voice message', { type: clip.blob.type }), clip.ms); }}
+            onDiscard={clip => {
+              setVoice(null);
+              if (clip && clip.ms > 1000) toast('Voice note deleted', { duration: 5000, action: { label: 'Undo', onClick: () => setVoice({ restore: clip }) } });
+            }}
+            onError={message => toast.error(message)} />
         ) : (
           <>
             <button type="button" aria-label="Attach a file" onClick={() => setAttach(true)} className="nexus-press flex h-11 w-11 shrink-0 items-center justify-center" style={{ color: 'var(--ink)' }}><Icon name="add" size={24} /></button>
@@ -908,7 +876,7 @@ function ChatView({
               className="nx-hand-ph h-11 min-w-0 flex-1 rounded-full px-4 text-[16px] outline-none" style={{ background: 'var(--fill)' }} />
             {hasText
               ? <button type="submit" aria-label="Send" className="nexus-pop flex h-11 w-11 shrink-0 items-center justify-center rounded-full" style={{ background: 'var(--ink)', color: '#fff' }}><Icon name="arrow-up" size={22} /></button>
-              : <button type="button" aria-label="Record a voice note" onClick={() => void startVoice()} className="nexus-press flex h-11 w-11 shrink-0 items-center justify-center" style={{ color: 'var(--ink)' }}><Icon name="mic" size={22} /></button>}
+              : <button type="button" aria-label="Record a voice note" onClick={() => setVoice({})} className="nexus-press flex h-11 w-11 shrink-0 items-center justify-center" style={{ color: 'var(--ink)' }}><Icon name="mic" size={22} /></button>}
           </>
         )}
       </form>
@@ -1318,25 +1286,6 @@ function FileBody({ file, mine, onOpen }: { file: NonNullable<LanMessage['file']
   );
 }
 
-function VoiceNote({ file, mine }: { file: NonNullable<LanMessage['file']>; mine: boolean }) {
-  const audio = useRef<HTMLAudioElement>(null);
-  const [playing, setPlaying] = useState(false);
-  const [progress, setProgress] = useState(0);
-  const src = file.href || (file.data ? `data:${file.mime};base64,${file.data}` : '');
-  const bars = Array.from({ length: 24 }, (_, i) => 5 + ((i * 37 + 11) % 17));
-  return (
-    <span className="flex min-w-[210px] items-center gap-2.5 py-0.5">
-      {src && <audio ref={audio} src={src} onEnded={() => { setPlaying(false); setProgress(0); }} onTimeUpdate={event => { const node = event.currentTarget; if (node.duration) setProgress(node.currentTime / node.duration); }} />}
-      <span role="button" aria-label={playing ? 'Pause voice note' : 'Play voice note'} className="nexus-press flex h-9 w-9 shrink-0 items-center justify-center rounded-full border" style={{ borderColor: mine ? '#ffffff' : 'var(--ink)', color: mine ? '#ffffff' : 'var(--ink)', opacity: src ? 1 : 0.4 }}
-        onClick={event => { event.stopPropagation(); const node = audio.current; if (!node) return; if (node.paused) { void node.play(); setPlaying(true); } else { node.pause(); setPlaying(false); } }}>
-        <Icon name={playing ? 'pause' : 'play'} size={16} style={playing ? undefined : { marginLeft: 2 }} />
-      </span>
-      <span className="flex h-7 flex-1 items-center gap-[2px]">{bars.map((h, i) => <span key={i} className="w-[2px]" style={{ height: h, background: 'currentColor', opacity: progress > 0 && i / bars.length <= progress ? 1 : 0.35 }} />)}</span>
-      <span className="nx-micro tabular-nums" style={{ color: mine ? 'rgba(255,255,255,0.88)' : 'var(--faint)' }}>{formatVoice(file.ms || 0)}</span>
-    </span>
-  );
-}
-
 /** WhatsApp-style ticks: clock while sending, one tick sent, two delivered, two in black once read. */
 function Ticks({ state, compact, light }: { state: NonNullable<LanMessage['receipt']>; compact?: boolean; light?: boolean }) {
   if (state === 'failed') return <span className="inline-flex items-center gap-1" style={{ color: 'var(--ink)', fontWeight: 500 }}><Icon name="alert-circle" size={13} />{compact ? '' : 'Not sent · tap to retry'}</span>;
@@ -1438,10 +1387,6 @@ function formatSize(bytes: number) {
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
-}
-function formatVoice(ms: number) {
-  const total = Math.max(0, Math.round(ms / 1000));
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
 }
 function kindMark(mime: string, name = '') {
   if (mime.startsWith('audio/')) return 'AUD';

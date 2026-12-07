@@ -311,3 +311,8 @@ button, input, textarea, select { font-family: inherit; }
 body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 dialog, dialog *, [role="dialog"], [role="dialog"] * { -webkit-user-select: none !important; user-select: none !important; -webkit-touch-callout: none; }
 input, textarea, [contenteditable="true"], dialog input, dialog textarea { -webkit-user-select: text !important; user-select: text !important; }
+
+/* Voice recording: a gentle red pulse on the dot. */
+@keyframes nx-rec { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+.nx-rec-dot { animation: nx-rec 1.2s ease-in-out infinite; }
+@media (prefers-reduced-motion: reduce) { .nx-rec-dot { animation: none; } }

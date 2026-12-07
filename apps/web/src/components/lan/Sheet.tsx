@@ -23,7 +23,7 @@ export function Sheet({ open, onClose, label, children }: { open: boolean; onClo
 }
 
 export function SheetGroup({ children }: { children: ReactNode }) {
-  return <div className="mt-2 overflow-hidden rounded-[16px]" style={{ background: 'var(--fill)' }}>{children}</div>;
+  return <div className="nx-card mt-2 overflow-hidden rounded-[20px]" style={{ background: 'var(--card)' }}>{children}</div>;
 }
 
 export function SheetAction({ icon, label, onClick, danger, last }: { icon?: IonName; label: string; onClick: () => void; danger?: boolean; last?: boolean }) {
@@ -31,7 +31,7 @@ export function SheetAction({ icon, label, onClick, danger, last }: { icon?: Ion
     <button
       type="button"
       onClick={onClick}
-      className={`flex min-h-[54px] w-full items-center gap-3 px-4 text-left text-[17px] active:bg-black/5 ${last ? '' : 'border-b'}`}
+      className={`flex min-h-[54px] w-full items-center gap-3 px-4 text-left text-[16px] active:bg-[var(--wash)] ${last ? '' : 'border-b'}`}
       style={{ color: danger ? 'var(--danger)' : 'var(--ink)', borderColor: 'var(--line)' }}
     >
       {icon && <Ion name={icon} size={22} style={{ color: danger ? 'var(--danger)' : 'var(--accent)' }} />}

@@ -8,31 +8,10 @@ import './globals.css';
 // Vendored SIL OFL files in src/fonts. next/font/google fetches Google at build time
 // and the CSS it returns is not stable across machines (Node 26 on macOS failed with
 // "Cannot read properties of null (reading '1')" in the Google font loader).
-const dmSans = localFont({
-  src: [
-    { path: '../fonts/DMSans-400.woff2', weight: '400', style: 'normal' },
-    { path: '../fonts/DMSans-500.woff2', weight: '500', style: 'normal' },
-    { path: '../fonts/DMSans-600.woff2', weight: '600', style: 'normal' },
-    { path: '../fonts/DMSans-700.woff2', weight: '700', style: 'normal' },
-  ],
+// Inter (SIL OFL, src/fonts/OFL-Inter.txt): one clean grotesk for everything, variable 400–700.
+const inter = localFont({
+  src: [{ path: '../fonts/Inter-Variable.woff2', weight: '400 700', style: 'normal' }],
   variable: '--font-sans',
-  display: 'swap',
-});
-
-const outfit = localFont({
-  src: [
-    { path: '../fonts/Outfit-300.woff2', weight: '300', style: 'normal' },
-    { path: '../fonts/Outfit-400.woff2', weight: '400', style: 'normal' },
-    { path: '../fonts/Outfit-500.woff2', weight: '500', style: 'normal' },
-  ],
-  variable: '--font-display',
-  display: 'swap',
-});
-
-// Playful hand lettering for character names (SIL OFL, src/fonts/OFL-GochiHand.txt).
-const hand = localFont({
-  src: [{ path: '../fonts/GochiHand-400.woff2', weight: '400', style: 'normal' }],
-  variable: '--font-hand',
   display: 'swap',
 });
 
@@ -86,7 +65,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${dmSans.variable} ${dmMono.variable} ${hand.variable} ${outfit.variable}`}>
+    <html lang="en" className={`${inter.variable} ${dmMono.variable}`}>
       <body className="font-sans antialiased">
         {children}
         <Toaster
@@ -94,11 +73,11 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           offset={84}
           toastOptions={{
             style: {
-              background:    '#080808',
+              background:    '#0d0d0d',
               color:         '#fff',
               border:        'none',
-              borderRadius:  '16px',
-              fontFamily:    'var(--font-sans), DM Sans, sans-serif',
+              borderRadius:  '999px',
+              fontFamily:    'var(--font-sans), Inter, sans-serif',
               fontSize:      '14px',
               fontWeight:    '500',
               padding:       '12px 16px',

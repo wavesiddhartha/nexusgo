@@ -1,0 +1,46 @@
+# NexusGo refine: progress (updated 7:18 PM NPT, Dec 7 2026)
+
+Branch `cursor/nexusgo-play-ready-a4d0`, pushed 44045c4..fcaddd4 with no force and no merge. PR #2 is not merged.
+- acb264e Engine: avatar key carried in hello, profile and saved peers
+- a03b2ef White system bars and splash (light only)
+- 5a53439 App icon: Mochi line-art character with a chat bubble (adaptive, monochrome, splash, web)
+- fcaddd4 UI refine: iMessage chat, line-art characters, pinned favourites, coach marks
+
+The debug build is installed on emulator-5554 (A) and emulator-5556 (B), and both are linked.
+
+## Screens (before → after), all in this folder
+| Screen | Before | After | Status |
+|---|---|---|---|
+| Chats list | chats-before.png | chats-after.png, pin-sheet-after.png, coach-pin-after.png | done |
+| Chat | chat-before.png | chat-after.png, longpress-after.png, attach-after.png, contact-sheet-after.png, coach-react-after.png | done |
+| Files | files-before.png | files-after.png | done |
+| Profile | profile-before.png | profile-after.png | done |
+| First launch / avatar picker | first-launch-before.png, avatar-picker-before.png | first-launch-after.png (= avatar-picker-after.png) | done |
+| Characters | (none) | characters-sheet.png | 14 original line characters |
+| App icon | (old) | icon-launcher-after.png (real app drawer), icon-concepts-board.png, icon-concept-A/B/C/D-*.png | D applied |
+
+## What I checked on the emulators
+- Chat layout follows the reference: centered avatar and "name ›" header that opens the contact sheet, solid accent runs where the newest bubble in a run turns light, tails, time and ticks under the bubble, large emoji with no bubble, a grey + button, a "Message…" pill and a paper-plane send button.
+- Reactions sync between phones; the badge sits on the bubble corner. Long-press shows a preview and the menu, with no text-selection toolbar.
+- Pinning: hold a chat, tap "Pin to top", and it shows as a big avatar at the top.
+- Both coach marks (pin, react) show once and then save to `nexus.tips.v1`.
+- The avatar picker updates the preview and hand-lettered name instantly, the selection rings stay visible, and the choice reaches the other phone.
+- The intro screen is "Pick your character" on warm paper.
+- Read ticks turn accent; typing shows in the header.
+
+## Still not checked
+- Resume after a transfer drops halfway.
+- A full pm clear on the new build. I showed the intro by clearing only `nexus.intro`, so B's identity is unchanged.
+
+## Dec 7, 2026, 7:53–8:20 PM NPT — direction changes
+- 7:53 PM: green direction dropped (never pushed); blue hand-drawn restored.
+- 7:56 PM: blue refinements (avatar edit sheet, search pill, button system, less-white surfaces).
+- 8:04 PM: **new direction — clean neutral UI in OpenAI's product style** (style only, no assets). Replaces the hand-drawn layer:
+  - Inter (OFL, bundled) everywhere; Gaegu/handwriting, wobbly radii, scribbles, wavy dividers, grain and hand-drawn icons removed.
+  - White + greys, near-black pill primary, grey secondary, one quiet accent (#6A4FE0) for unread, ticks, typing, switches.
+  - Mine bubbles near-black, theirs #F1F1F1, no tails. Hairline header/composer/tab bar. Ionicons filled tab icons.
+  - New original "ink friends" avatar set (16, SVG, cobalt or black loose line + flat patches, soft circular backdrops), used everywhere characters appear.
+  - Chat backgrounds: White (default, key bumped to nexus.chatbg.v2), Ink friends, Mist, Cream.
+  - Android back now closes the top sheet / tapback, then the chat, then returns to Chats.
+  - Profile-screen raster ghosting (B, swiftshader) traced to the SVG wavy row dividers; gone with hairlines.
+- Screens: `refine/clean2/01..14` (chats, search, chat, tapback, files, profile, avatar sheet, profile bottom, background sheet, sound sheet, reply, contact sheet, intro, chats after intro). Shot on emulator B only (A offline).

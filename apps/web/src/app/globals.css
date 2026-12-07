@@ -4,45 +4,55 @@
 
 /* ── Variables ─────────────────────────────────────────────────────────────── */
 :root {
-  --font-sans:   'DM Sans', sans-serif;
-  --font-display:'Outfit', sans-serif;
+  /* Inter is loaded as --font-sans by next/font; everything else points at it. */
+  --font-display: var(--font-sans);
+  --font-hand:    var(--font-sans);
   --font-mono:   'DM Mono', monospace;
-  /* Warm paper for onboarding, tips and empty states. */
-  --paper: #efede9;
   --safe-top:    env(safe-area-inset-top,    0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
-  /* iMessage-clean light palette in NexusGo colours. Light only. */
+
+  /* Neutral first: white, a few greys, near-black ink. Blue is a quiet accent only. */
+  --ground: #ffffff;
   --bg: #ffffff;
-  --bg-grouped: #f5f4f1;
+  --bg-grouped: #ffffff;
+  --paper: #ffffff;
+  --chat-bg: #ffffff;
+  --bar: rgba(255, 255, 255, 0.94);
   --surface: #ffffff;
-  --ink: #111113;
-  --muted: #6e6e73;
-  --faint: #8e8e93;
-  --line: rgba(60, 60, 67, 0.12);
-  --fill: #f1f1f4;
-  --fill-strong: #e4e4e9;
-  --mine: #e7e0ff;
-  --mine-ink: #111113;
-  --theirs: #ededf0;
+  --card: #f7f7f8;
+  --card-strong: #ececec;
+  --ink: #0d0d0d;
+  --ink-soft: #5d5d5d;
+  --ink-faint: #8f8f8f;
+  --muted: #5d5d5d;
+  --faint: #8f8f8f;
+  --line: rgba(0, 0, 0, 0.08);
+  --ink-line: rgba(0, 0, 0, 0.1);
+  --wash: rgba(0, 0, 0, 0.04);
+  --fill: #f4f4f4;
+  --fill-strong: #ececec;
+  --mine: #0d0d0d;
+  --mine-ink: #ffffff;
+  --theirs: #f1f1f1;
   --accent: #6a4fe0;
+  --accent-deep: #5039c4;
+  --accent-soft: #efecfc;
   --accent-ink: #ffffff;
+  --primary: #0d0d0d;
+  --primary-press: #2f2f2f;
   --ok-ink: #1f7a4d;
   --read: #6a4fe0;
-  --online: #34c372;
-  --danger: #e0384b;
-  --chip: #f1f1f4;
-  --mint: #d9f3e4;
-  --peach: #ffe4c4;
-  --lilac: #e5dcff;
-  --pink: #ffd6e6;
-  --sky: #d5eeff;
-  --cream: #fff3d2;
-  --aqua: #d4f4ee;
+  --online: #10a37f;
+  --danger: #e02e2a;
+  --berry: #e02e2a;
+  --marigold: #f2a93b;
+  --pencil: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 28px rgba(0, 0, 0, 0.1);
+  --chip: #f4f4f4;
   --radius: 20px;
-  --shadow: 0 1px 2px rgba(17, 17, 19, 0.06), 0 8px 24px rgba(17, 17, 19, 0.06);
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.04), 0 8px 28px rgba(0, 0, 0, 0.08);
   --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
-/* NexusGo is light only. No dark palette on purpose. */
+
 html, html.dark { color-scheme: light; }
 
 @keyframes nexus-dot {
@@ -53,11 +63,19 @@ html, html.dark { color-scheme: light; }
 
 @keyframes nexus-pop { 0% { transform: scale(0.6); opacity: 0; } 70% { transform: scale(1.08); opacity: 1; } 100% { transform: scale(1); } }
 .nexus-pop { animation: nexus-pop 0.28s var(--ease) both; }
+/* Tapback pill and menu: a quick overshoot, transform and opacity only. */
+@keyframes nexus-spring { 0% { transform: scale(0.35); opacity: 0; } 55% { transform: scale(1.05); opacity: 1; } 78% { transform: scale(0.985); } 100% { transform: scale(1); opacity: 1; } }
+@keyframes nexus-fade { from { opacity: 0; } to { opacity: 1; } }
+/* Alert sheet: soft rings and a small wiggle on the caller's face. */
+@keyframes nexus-ring { 0% { transform: scale(0.8); opacity: 0.9; } 100% { transform: scale(1.35); opacity: 0; } }
+.nexus-ring { animation: nexus-ring 1.2s ease-out infinite; }
+@keyframes nexus-wiggle { 0%, 60%, 100% { transform: rotate(0); } 10% { transform: rotate(-7deg); } 20% { transform: rotate(7deg); } 30% { transform: rotate(-5deg); } 40% { transform: rotate(4deg); } }
+.nexus-wiggle { animation: nexus-wiggle 1.6s ease-in-out infinite; }
 @keyframes nexus-rise { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
 .nexus-rise { animation: nexus-rise 0.22s var(--ease) both; }
 .nexus-press { transition: transform 0.12s var(--ease), opacity 0.12s; }
 .nexus-press:active { transform: scale(0.96); opacity: 0.85; }
-@media (prefers-reduced-motion: reduce) { .nexus-pop, .nexus-rise { animation: none; } }
+@media (prefers-reduced-motion: reduce) { .nexus-pop, .nexus-rise, .nexus-ring, .nexus-wiggle { animation: none; } }
 
 /* Astryx bottom sheets in NexusGo colours. */
 .nexus-sheet { --nexus-sheet-bg: #ffffff; }
@@ -225,11 +243,40 @@ html { overflow-y: scroll; }
 
 
 /* Astryx SegmentedControl: make the chosen segment read clearly, iOS style. */
-.astryx-segmented-control { background: var(--fill) !important; border-radius: 10px !important; padding: 2px !important; }
-.astryx-segmented-control-item { border-radius: 8px !important; font-size: 15px !important; min-height: 40px !important; }
-.astryx-segmented-control-item[aria-checked="true"] { background: #ffffff !important; font-weight: 600 !important; box-shadow: 0 1px 3px rgba(17, 17, 19, 0.12), 0 0 0 0.5px rgba(17, 17, 19, 0.04) !important; }
+/* Filter pills: quiet grey, the selected one solid near-black. */
+.astryx-segmented-control { background: transparent !important; padding: 0 !important; gap: 8px !important; box-shadow: none !important; }
+.astryx-segmented-control-item { border-radius: 999px !important; font-family: var(--font-sans), sans-serif !important; font-size: 14px !important; font-weight: 500 !important; letter-spacing: -0.01em; min-height: 36px !important; background: var(--fill) !important; color: var(--ink) !important; border: 0 !important; box-shadow: none !important; transition: background-color 160ms ease, color 160ms ease; }
+.astryx-segmented-control-item[aria-checked="true"] { background: var(--primary) !important; color: #ffffff !important; }
 
-/* A chat app, not a document: long-press opens our menu, never the text-selection toolbar. */
+/* Type: Inter everywhere. Headings large, tight, calm. */
+.nx-mono { font-family: var(--font-sans), sans-serif; }
+.nx-hand { font-family: var(--font-sans), sans-serif; letter-spacing: -0.02em; }
+.nx-title { font-family: var(--font-sans), sans-serif; font-weight: 600; letter-spacing: -0.035em; }
+
+/* Surfaces: soft filled cards, generous radius, no outlines. */
+.nx-wobble { border-radius: 20px; }
+.nx-wobble-lg { border-radius: 24px; }
+.nx-chip { font-family: var(--font-sans), sans-serif; font-weight: 500; font-size: 13px; line-height: 1; letter-spacing: -0.005em; background: var(--fill); color: var(--ink-soft); border-radius: 999px; padding: 8px 12px; }
+
+/* Buttons: one system. Full pill, same height and press everywhere. */
+.nx-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 48px; padding: 0 24px; border-radius: 999px; font-family: var(--font-sans), sans-serif; font-size: 16px; font-weight: 500; letter-spacing: -0.01em; transition: transform 160ms var(--ease), background-color 160ms ease, opacity 160ms ease; -webkit-tap-highlight-color: transparent; }
+.nx-btn:active:not(:disabled) { transform: scale(0.97); }
+.nx-btn:disabled { opacity: 0.35; }
+.nx-btn-sm { height: 36px; padding: 0 16px; font-size: 14px; }
+.nx-btn-primary { background: var(--primary); color: #ffffff; }
+.nx-btn-primary:active:not(:disabled) { background: var(--primary-press); }
+.nx-btn-secondary { background: var(--fill); color: var(--ink); }
+.nx-btn-secondary:active:not(:disabled) { background: var(--fill-strong); }
+.nx-btn-ghost { background: transparent; color: var(--ink); }
+.nx-btn-ghost:active:not(:disabled) { background: var(--wash); }
+
+.nx-hand-ph::placeholder { color: var(--ink-faint); font-weight: 400; }
+.nx-scribble { display: none; }
+.nx-card .border-b { border-bottom-color: var(--line) !important; }
+.nx-paper { background-color: var(--paper); }
+
+/* No text selection by long-press on app chrome or bubbles (long-press opens the tapback);
+   inputs keep normal text editing. */
 body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 dialog, dialog *, [role="dialog"], [role="dialog"] * { -webkit-user-select: none !important; user-select: none !important; -webkit-touch-callout: none; }
 input, textarea, [contenteditable="true"], dialog input, dialog textarea { -webkit-user-select: text !important; user-select: text !important; }

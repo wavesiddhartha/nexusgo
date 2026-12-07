@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from 'next';
 import localFont from 'next/font/local';
 import { Toaster } from 'sonner';
+import '@astryxdesign/core/astryx.css';
+import '@astryxdesign/theme-neutral/theme.css';
 import './globals.css';
 
 // Vendored SIL OFL files in src/fonts. next/font/google fetches Google at build time
@@ -24,6 +26,13 @@ const outfit = localFont({
     { path: '../fonts/Outfit-500.woff2', weight: '500', style: 'normal' },
   ],
   variable: '--font-display',
+  display: 'swap',
+});
+
+// Playful hand lettering for character names (SIL OFL, src/fonts/OFL-GochiHand.txt).
+const hand = localFont({
+  src: [{ path: '../fonts/GochiHand-400.woff2', weight: '400', style: 'normal' }],
+  variable: '--font-hand',
   display: 'swap',
 });
 
@@ -71,13 +80,13 @@ export const viewport: Viewport = {
   initialScale:    1,
   maximumScale:    1,
   userScalable:    false,
-  themeColor:      '#f7f6f3',
+  themeColor:      '#FFFFFF',
   viewportFit:     'cover',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${dmSans.variable} ${dmMono.variable} ${outfit.variable}`}>
+    <html lang="en" className={`${dmSans.variable} ${dmMono.variable} ${hand.variable} ${outfit.variable}`}>
       <body className="font-sans antialiased">
         {children}
         <Toaster

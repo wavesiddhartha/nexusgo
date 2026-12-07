@@ -7,23 +7,30 @@
   --font-sans:   'DM Sans', sans-serif;
   --font-display:'Outfit', sans-serif;
   --font-mono:   'DM Mono', monospace;
+  /* Warm paper for onboarding, tips and empty states. */
+  --paper: #efede9;
   --safe-top:    env(safe-area-inset-top,    0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
-  --bg: #f7f6f3;
+  /* iMessage-clean light palette in NexusGo colours. Light only. */
+  --bg: #ffffff;
+  --bg-grouped: #f5f4f1;
   --surface: #ffffff;
-  --ink: #161616;
-  --muted: #5c5c5c;
-  --faint: #767676;
-  --line: #eceae6;
-  --mine: #e6ddff;
-  --mine-ink: #161616;
-  --theirs: #ffffff;
+  --ink: #111113;
+  --muted: #6e6e73;
+  --faint: #8e8e93;
+  --line: rgba(60, 60, 67, 0.12);
+  --fill: #f1f1f4;
+  --fill-strong: #e4e4e9;
+  --mine: #e7e0ff;
+  --mine-ink: #111113;
+  --theirs: #ededf0;
+  --accent: #6a4fe0;
+  --accent-ink: #ffffff;
   --ok-ink: #1f7a4d;
   --read: #6a4fe0;
-  --accent: #161616;
-  --tick: #9ecbff;
-  --online: #3dbe7a;
-  --chip: #f3f1ec;
+  --online: #34c372;
+  --danger: #e0384b;
+  --chip: #f1f1f4;
   --mint: #d9f3e4;
   --peach: #ffe4c4;
   --lilac: #e5dcff;
@@ -31,10 +38,9 @@
   --sky: #d5eeff;
   --cream: #fff3d2;
   --aqua: #d4f4ee;
-  --on-mine: #d6d6d6;
-  --on-card: #3a3a3a;
-  --radius: 28px;
-  --shadow: 0 10px 30px rgba(22, 22, 22, 0.04);
+  --radius: 20px;
+  --shadow: 0 1px 2px rgba(17, 17, 19, 0.06), 0 8px 24px rgba(17, 17, 19, 0.06);
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 /* NexusGo is light only. No dark palette on purpose. */
 html, html.dark { color-scheme: light; }
@@ -44,6 +50,17 @@ html, html.dark { color-scheme: light; }
   40%           { opacity: 1;    transform: translateY(-2px); }
 }
 .nexus-dot { animation: nexus-dot 1.1s ease-in-out infinite; }
+
+@keyframes nexus-pop { 0% { transform: scale(0.6); opacity: 0; } 70% { transform: scale(1.08); opacity: 1; } 100% { transform: scale(1); } }
+.nexus-pop { animation: nexus-pop 0.28s var(--ease) both; }
+@keyframes nexus-rise { from { transform: translateY(8px); opacity: 0; } to { transform: none; opacity: 1; } }
+.nexus-rise { animation: nexus-rise 0.22s var(--ease) both; }
+.nexus-press { transition: transform 0.12s var(--ease), opacity 0.12s; }
+.nexus-press:active { transform: scale(0.96); opacity: 0.85; }
+@media (prefers-reduced-motion: reduce) { .nexus-pop, .nexus-rise { animation: none; } }
+
+/* Astryx bottom sheets in NexusGo colours. */
+.nexus-sheet { --nexus-sheet-bg: #ffffff; }
 
 /* ── Shell ─────────────────────────────────────────────────────────────────── */
 html, body         { height: 100%; overflow: hidden; background: var(--bg); color: var(--ink); }
@@ -206,3 +223,13 @@ html { overflow-y: scroll; }
 }
 
 
+
+/* Astryx SegmentedControl: make the chosen segment read clearly, iOS style. */
+.astryx-segmented-control { background: var(--fill) !important; border-radius: 10px !important; padding: 2px !important; }
+.astryx-segmented-control-item { border-radius: 8px !important; font-size: 15px !important; min-height: 40px !important; }
+.astryx-segmented-control-item[aria-checked="true"] { background: #ffffff !important; font-weight: 600 !important; box-shadow: 0 1px 3px rgba(17, 17, 19, 0.12), 0 0 0 0.5px rgba(17, 17, 19, 0.04) !important; }
+
+/* A chat app, not a document: long-press opens our menu, never the text-selection toolbar. */
+body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+dialog, dialog *, [role="dialog"], [role="dialog"] * { -webkit-user-select: none !important; user-select: none !important; -webkit-touch-callout: none; }
+input, textarea, [contenteditable="true"], dialog input, dialog textarea { -webkit-user-select: text !important; user-select: text !important; }

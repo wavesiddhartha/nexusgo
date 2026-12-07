@@ -2,9 +2,9 @@ import type { CapacitorConfig } from '@capacitor/cli';
 
 const config: CapacitorConfig = {
   appId: 'me.nexusgo.app',
-  appName: 'Nexus',
+  appName: 'NexusGo',
   webDir: 'out',
-  backgroundColor: '#ffffff',
+  backgroundColor: '#f4f1ea',
   ios: {
     contentInset: 'never',
     backgroundColor: '#ffffff',
@@ -14,7 +14,7 @@ const config: CapacitorConfig = {
     SplashScreen: {
       launchAutoHide: true,
       launchShowDuration: 600,
-      backgroundColor: '#ffffff',
+      backgroundColor: '#f4f1ea',
       showSpinner: false,
       launchFadeOutDuration: 180,
     },

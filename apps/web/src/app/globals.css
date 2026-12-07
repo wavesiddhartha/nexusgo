@@ -8,10 +8,38 @@
   --font-mono:   'DM Mono', monospace;
   --safe-top:    env(safe-area-inset-top,    0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
+  --bg: #f4f1ea;
+  --surface: #fffcf8;
+  --ink: #1c1428;
+  --muted: #6f657c;
+  --faint: #a398ad;
+  --line: #ebe4da;
+  --mine: #241b33;
+  --mine-ink: #fffaf6;
+  --theirs: #fffcf8;
+  --accent: #ff4d3a;
+  --tick: #8ec5ff;
+  --online: #17a35a;
+  --chip: #efe8df;
+  --shadow: 0 12px 32px rgba(40, 20, 30, 0.08);
+}
+html.dark {
+  --bg: #100e16;
+  --surface: #1b1724;
+  --ink: #f6f1ea;
+  --muted: #b7adc4;
+  --faint: #8d849c;
+  --line: #2e2838;
+  --mine: #ff4d3a;
+  --mine-ink: #fffaf6;
+  --theirs: #2a2438;
+  --tick: #ffffff;
+  --chip: #2a2438;
+  --shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
 }
 
 /* ── Shell ─────────────────────────────────────────────────────────────────── */
-html, body         { height: 100%; overflow: hidden; background: #fff; }
+html, body         { height: 100%; overflow: hidden; background: var(--bg); color: var(--ink); }
 #__next            { height: 100%; height: 100dvh; overflow: hidden; }
 
 *,
@@ -41,6 +69,15 @@ input, textarea, button, select {
 /* ── Scrollbars — hidden everywhere ────────────────────────────────────────── */
 *                          { scrollbar-width: none; -ms-overflow-style: none; }
 *::-webkit-scrollbar       { display: none; }
+
+@keyframes nx-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+.nx-in { animation: nx-in .28s ease both; }
+@media (prefers-reduced-motion: reduce) {
+  .nx-in, .animate-ping { animation: none; }
+}
 
 /* ── Animations ────────────────────────────────────────────────────────────── */
 

@@ -1,14 +1,18 @@
 'use client';
 
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { initials } from '@nexus/shared';
 import { toast } from 'sonner';
-import { useLan, type LanPeer } from '@/lan/useLan';
+import { useLan, type LanMessage, type LanPeer, type LanTransfer } from '@/lan/useLan';
 import { IntroSheet } from '@/components/lan/IntroSheet';
 import { InAppLegal } from '@/components/lan/InAppLegal';
+import { Avatar } from '@/components/lan/Avatar';
 import { APP_VERSION, CONTACT, dataSections, privacySections, termsSections, type LegalSection } from '@/legal/copy';
+import { playReceivedSound, playSentSound } from '@/lib/sounds';
 
 type LegalKind = 'privacy' | 'terms' | 'data';
+type Tab = 'devices' | 'settings';
+type ThemeChoice = 'system' | 'light' | 'dark';
+const REACTIONS = ['❤️', '😂', '😮', '😢', '👍', '🔥'];
 
 const LEGAL: Record<LegalKind, { title: string; sections: LegalSection[] }> = {
   privacy: { title: 'Privacy policy', sections: privacySections },
@@ -16,49 +20,77 @@ const LEGAL: Record<LegalKind, { title: string; sections: LegalSection[] }> = {
   data: { title: 'Data on this phone', sections: dataSections },
 };
 
-type Tab = 'devices' | 'settings';
-const REACTIONS = ['❤️', '👍', '👎', '😂', '😮', '😢', '🙏', '🔥', '🎉', '💯', '👏', '😍', '🤔', '😭', '🥳', '💀'];
-
-type CallPhase = 'incoming' | 'calling' | 'live' | 'failed';
-
-interface CallState {
-  peerId: string;
-  name: string;
-  phase: CallPhase;
-  detail: string;
-}
-
 export function LanApp() {
   const lan = useLan();
   const [tab, setTab] = useState<Tab>('devices');
   const [openId, setOpenId] = useState<string | null>(null);
   const [legal, setLegal] = useState<LegalKind | null>(null);
-  const [intro, setIntro] = useState(false);
-  const [sending, setSending] = useState<string | null>(null);
-  const [call, setCall] = useState<CallState | null>(null);
-  const callRef = useRef<CallState | null>(null);
-  callRef.current = call;
-  const pcRef = useRef<RTCPeerConnection | null>(null);
-  const localRef = useRef<MediaStream | null>(null);
-  const pendingRef = useRef<unknown[]>([]);
-  const iceRef = useRef<RTCIceCandidateInit[]>([]);
-  const remoteReady = useRef(false);
-  const remoteAudio = useRef<HTMLAudioElement>(null);
+  const [intro, setIntro] = useState(true);
+  const [theme, setTheme] = useState<ThemeChoice>('system');
+  const [now, setNow] = useState(() => Date.now());
   const lanRef = useRef(lan);
   lanRef.current = lan;
 
-  const openPeer = lan.peers.find(peer => peer.id === openId) || null;
+  useEffect(() => {
+    const timer = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(timer);
+  }, []);
+
+  useEffect(() => {
+    const saved = (localStorage.getItem('nexus.theme') as ThemeChoice | null) || 'system';
+    setTheme(saved);
+    const dark = applyTheme(saved);
+    void paintStatus(dark);
+    const media = window.matchMedia('(prefers-color-scheme: dark)');
+    const onScheme = () => {
+      const choice = (localStorage.getItem('nexus.theme') as ThemeChoice | null) || 'system';
+      if (choice === 'system') void paintStatus(applyTheme('system'));
+    };
+    media.addEventListener('change', onScheme);
+    return () => media.removeEventListener('change', onScheme);
+  }, []);
+
+  useEffect(() => {
+    if (!lan.demo) return;
+    if (lan.demo === 'dark') {
+      document.documentElement.classList.add('dark');
+      document.documentElement.style.colorScheme = 'dark';
+    }
+    if (lan.demo === 'settings') setTab('settings');
+    if (lan.demo === 'intro') setIntro(true);
+    if (['chat', 'media', 'typing', 'files'].includes(lan.demo)) {
+      setOpenId(lan.peers[0]?.id ?? null);
+    }
+  }, [lan.demo, lan.peers]);
+
+  useEffect(() => {
+    if (!lan.started) return;
+    if (lan.demo) {
+      setIntro(lan.demo === 'intro');
+      return;
+    }
+    let seen = false;
+    try { seen = localStorage.getItem('nexus.intro') === '1'; } catch { seen = true; }
+    setIntro(!seen);
+    if (seen) void lanRef.current.requestNotifications().catch(() => undefined);
+  }, [lan.started, lan.demo]);
 
   useEffect(() => {
     void lanRef.current.watch(openId).catch(() => undefined);
   }, [openId]);
 
   useEffect(() => {
-    let seen = false;
-    try { seen = localStorage.getItem('nexus.intro') === '1'; } catch { seen = true; }
-    setIntro(!seen);
-    if (seen) void lanRef.current.requestNotifications().catch(() => undefined);
-  }, []);
+    return lan.subscribe(event => {
+      if (event.type === 'open' && event.peerId) {
+        setTab('devices');
+        setOpenId(event.peerId);
+        return;
+      }
+      if ((event.type === 'chat' || event.type === 'file') && !event.mine && event.peerId && event.peerId !== openId) {
+        playReceivedSound();
+      }
+    });
+  }, [lan.subscribe, openId]);
 
   function acceptIntro() {
     try { localStorage.setItem('nexus.intro', '1'); } catch { /* storage blocked */ }
@@ -66,311 +98,201 @@ export function LanApp() {
     void lanRef.current.requestNotifications().catch(() => undefined);
   }
 
-  useEffect(() => {
-    const stop = lan.subscribe(event => {
-      if (event.type === 'signal' && event.data) {
-        if (!pcRef.current) pendingRef.current.push(event.data);
-        else void applySignal(event.data);
-        return;
-      }
-      if (event.type !== 'call' || event.mine) return;
-      if (event.phase === 'invite' && event.peerId) {
-        setCall({
-          peerId: event.peerId,
-          name: event.name || 'Someone',
-          phase: 'incoming',
-          detail: '',
-        });
-      }
-      if (event.phase === 'decline' || event.phase === 'hangup') {
-        stopMedia('Call ended');
-      }
-    });
-    return () => { stop(); };
-    // subscribe is stable
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [lan.subscribe]);
-
-  function stopMedia(detail?: string) {
-    pcRef.current?.close();
-    pcRef.current = null;
-    localRef.current?.getTracks().forEach(track => track.stop());
-    localRef.current = null;
-    pendingRef.current = [];
-    iceRef.current = [];
-    remoteReady.current = false;
-    if (detail && callRef.current) {
-      setCall({ ...callRef.current, phase: 'failed', detail });
-      return;
-    }
-    setCall(null);
+  function chooseTheme(choice: ThemeChoice) {
+    setTheme(choice);
+    try { localStorage.setItem('nexus.theme', choice); } catch { /* ignore */ }
+    void paintStatus(applyTheme(choice));
   }
 
-  async function applySignal(data: unknown) {
-    const pc = pcRef.current;
-    if (!pc || !data || typeof data !== 'object') return;
-    const packet = data as { sdp?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit };
-    try {
-      if (packet.sdp) {
-        await pc.setRemoteDescription(new RTCSessionDescription(packet.sdp));
-        remoteReady.current = true;
-        if (packet.sdp.type === 'offer') {
-          const answer = await pc.createAnswer();
-          await pc.setLocalDescription(answer);
-          const current = callRef.current;
-          if (current) await lanRef.current.sendSignal(current.peerId, { sdp: pc.localDescription });
-        }
-        const queuedIce = iceRef.current.splice(0);
-        for (const candidate of queuedIce) await pc.addIceCandidate(new RTCIceCandidate(candidate));
-      } else if (packet.candidate) {
-        if (!remoteReady.current) iceRef.current.push(packet.candidate);
-        else await pc.addIceCandidate(new RTCIceCandidate(packet.candidate));
-      }
-    } catch (err) {
-      setCall(prev => prev ? { ...prev, phase: 'failed', detail: err instanceof Error ? err.message : 'Call failed' } : prev);
-    }
-  }
-
-  async function beginPeer(peerId: string, offer: boolean) {
-    const pc = new RTCPeerConnection({ iceServers: [{ urls: 'stun:stun.l.google.com:19302' }] });
-    pcRef.current = pc;
-    remoteReady.current = false;
-    iceRef.current = [];
-    pc.onicecandidate = event => {
-      if (event.candidate) {
-        void lanRef.current.sendSignal(peerId, { candidate: event.candidate.toJSON() });
-      }
-    };
-    pc.ontrack = event => {
-      const [stream] = event.streams;
-      if (remoteAudio.current) {
-        remoteAudio.current.srcObject = stream;
-        void remoteAudio.current.play().catch(() => undefined);
-      }
-    };
-    pc.oniceconnectionstatechange = () => {
-      if (pc.iceConnectionState === 'connected' || pc.iceConnectionState === 'completed') {
-        setCall(prev => prev ? { ...prev, phase: 'live', detail: '' } : prev);
-      }
-      if (pc.iceConnectionState === 'failed') {
-        setCall(prev => prev ? { ...prev, phase: 'failed', detail: 'The call reached them, but audio could not start on this network.' } : prev);
-      }
-    };
-    const stream = await navigator.mediaDevices.getUserMedia({
-      audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
-      video: false,
-    });
-    localRef.current = stream;
-    stream.getTracks().forEach(track => pc.addTrack(track, stream));
-    const queued = pendingRef.current.splice(0);
-    for (const item of queued) await applySignal(item);
-    if (offer) {
-      const desc = await pc.createOffer();
-      await pc.setLocalDescription(desc);
-      await lanRef.current.sendSignal(peerId, { sdp: pc.localDescription });
-    }
-  }
-
-  async function placeCall(peer: LanPeer) {
-    setCall({ peerId: peer.id, name: peer.name, phase: 'calling', detail: '' });
-    try {
-      await lan.sendCall(peer.id, 'invite');
-      await beginPeer(peer.id, true);
-    } catch (err) {
-      stopMedia();
-      const message = err instanceof Error ? err.message : 'Call could not start';
-      setCall({ peerId: peer.id, name: peer.name, phase: 'failed', detail: message });
-    }
-  }
-
-  async function answerCall() {
-    if (!call) return;
-    setCall({ ...call, phase: 'calling', detail: '' });
-    try {
-      await beginPeer(call.peerId, false);
-    } catch (err) {
-      const message = err instanceof Error ? err.message : 'Microphone is unavailable';
-      setCall({ ...call, phase: 'failed', detail: message });
-    }
-  }
-
-  function declineCall() {
-    if (call) void lan.sendCall(call.peerId, 'decline').catch(() => undefined);
-    stopMedia();
-  }
-
-  function hangup() {
-    if (call) void lan.sendCall(call.peerId, 'hangup').catch(() => undefined);
-    stopMedia();
-  }
-
-  const statusLine = !lan.ready
-    ? 'Reconnecting'
-    : lan.peers.length === 0
-      ? 'Only this phone'
-      : lan.peers.length === 1
-        ? '1 on this Wi-Fi'
-        : `${lan.peers.length} on this Wi-Fi`;
-
+  const openPeer = lan.peers.find(peer => peer.id === openId) || null;
+  const screen = intro ? 'intro'
+    : legal ? legal
+    : lan.demo === 'dark' ? 'dark'
+    : openPeer ? (lan.demo === 'files' ? 'files' : lan.demo === 'media' ? 'media' : lan.demo === 'typing' ? 'typing' : 'chat')
+    : tab === 'settings' ? 'settings'
+    : 'home';
   const covered = intro || !!legal;
+  const onlineCount = lan.peers.filter(peer => peer.online ?? peer.linked).length;
 
   return (
-    <div className="flex h-[100dvh] flex-col bg-white text-[#080808]">
+    <div
+      data-ready={lan.ready ? 'true' : 'false'}
+      data-screen={screen}
+      className="flex h-[100dvh] flex-col text-[var(--ink)]"
+      style={{ background: 'var(--bg)' }}
+    >
       <div className="flex min-h-0 flex-1 flex-col" inert={covered || undefined} aria-hidden={covered || undefined}>
-      <audio ref={remoteAudio} autoPlay playsInline className="hidden" />
-      {openPeer ? (
-        <ChatView
-          peer={openPeer}
-          messages={lan.messages[openPeer.id] || []}
-          onBack={() => setOpenId(null)}
-          onSend={text => lan.sendChat(openPeer.id, text).catch(err => toast.error(err instanceof Error ? err.message : 'Send failed'))}
-          onFile={(file, ms) => {
-            setSending(file.name);
-            lan.sendFile(openPeer.id, file, (sent, size) => {
-              setSending(`${file.name} · ${Math.round((sent / Math.max(size, 1)) * 100)}%`);
-            }, ms).catch(err => toast.error(err instanceof Error ? err.message : 'Send failed')).finally(() => setSending(null));
-          }}
-          sending={sending}
-          receiving={lan.incomingFile && lan.incomingFile.peerId === openPeer.id ? lan.incomingFile : null}
-          onCall={() => void placeCall(openPeer)}
-          onReact={(id, emoji) => lan.sendReact(openPeer.id, id, emoji).catch(err => toast.error(err instanceof Error ? err.message : 'Could not react'))}
-          onSeen={id => lan.sendReceipt(openPeer.id, id).catch(() => undefined)}
-        />
-      ) : legal ? null : tab === 'settings' ? (
-        <SettingsView
-          me={lan.me}
-          onAbout={about => lan.sendAbout(about).catch(err => toast.error(err instanceof Error ? err.message : 'Could not save'))}
-          onOpen={setLegal}
-          onErase={() => lan.eraseLocal().catch(err => toast.error(err instanceof Error ? err.message : 'Could not erase'))}
-        />
-      ) : (
-        <DeviceList
-          statusLine={statusLine}
-          peers={lan.peers}
-          messages={lan.messages}
-          onOpen={setOpenId}
-        />
-      )}
-
-      {!openPeer && !legal && !intro && (
-        <nav className="grid grid-cols-2 border-t border-[#efefef] bg-white" style={{ paddingBottom: 'var(--safe-bottom)' }}>
-          <TabButton active={tab === 'devices'} label="Devices" onClick={() => setTab('devices')}>
-            <DevicesIcon active={tab === 'devices'} />
-          </TabButton>
-          <TabButton active={tab === 'settings'} label="Settings" onClick={() => setTab('settings')}>
-            <PersonIcon active={tab === 'settings'} />
-          </TabButton>
-        </nav>
-      )}
+        {openPeer ? (
+          <ChatView
+            peer={openPeer}
+            messages={lan.messages[openPeer.id] || []}
+            typing={isTyping(lan.typing[openPeer.id], now) || lan.demo === 'typing'}
+            transfers={Object.values(lan.transfers).filter(item => item.peerId === openPeer.id)}
+            waiting={lan.waiting.filter(item => item.peerId === openPeer.id)}
+            now={now}
+            onBack={() => setOpenId(null)}
+            onSend={text => {
+              playSentSound();
+              void lan.sendChat(openPeer.id, text).catch(err => toast.error(err instanceof Error ? err.message : 'Send failed'));
+            }}
+            onTyping={on => void lan.sendTyping(openPeer.id, on).catch(() => undefined)}
+            onFile={(file, ms) => {
+              void lan.sendFile(openPeer.id, file, ms).catch(err => toast.error(err instanceof Error ? err.message : 'Send failed'));
+            }}
+            onCancel={id => lan.cancelTransfer(id)}
+            onReact={(id, emoji) => void lan.sendReact(openPeer.id, id, emoji).catch(err => toast.error(err instanceof Error ? err.message : 'Could not react'))}
+            onSeen={id => void lan.sendReceipt(openPeer.id, id).catch(() => undefined)}
+          />
+        ) : tab === 'settings' ? (
+          <SettingsView
+            me={lan.me}
+            theme={theme}
+            onTheme={chooseTheme}
+            onRename={async name => {
+              try {
+                await lan.rename(name);
+                toast('Name updated on this Wi-Fi');
+              } catch (err) {
+                toast.error(err instanceof Error ? err.message : 'Could not rename');
+              }
+            }}
+            onAbout={about => lan.sendAbout(about).catch(err => toast.error(err instanceof Error ? err.message : 'Could not save'))}
+            onOpen={setLegal}
+            onErase={() => lan.eraseLocal().then(() => toast('Cleared on this phone')).catch(err => toast.error(err instanceof Error ? err.message : 'Could not erase'))}
+          />
+        ) : (
+          <DeviceList
+            ready={lan.ready}
+            onlineCount={onlineCount}
+            peers={lan.peers}
+            messages={lan.messages}
+            typing={lan.typing}
+            now={now}
+            onOpen={setOpenId}
+          />
+        )}
+        {!openPeer && !legal && !intro && (
+          <nav className="grid grid-cols-2 border-t" style={{ borderColor: 'var(--line)', background: 'var(--surface)', paddingBottom: 'var(--safe-bottom)' }}>
+            <TabButton active={tab === 'devices'} label="Chats" onClick={() => setTab('devices')} />
+            <TabButton active={tab === 'settings'} label="You" onClick={() => setTab('settings')} />
+          </nav>
+        )}
       </div>
-
       {legal && (
-        <InAppLegal
-          title={LEGAL[legal].title}
-          kicker={legal === 'data' ? 'Stays on this phone' : undefined}
-          sections={LEGAL[legal].sections}
-          onBack={() => setLegal(null)}
-        />
+        <InAppLegal title={LEGAL[legal].title} kicker={legal === 'data' ? 'Stays on this phone' : undefined} sections={LEGAL[legal].sections} onBack={() => setLegal(null)} />
       )}
-
-      {call && (
-        <div className="fixed inset-0 z-[80] flex flex-col items-center justify-between bg-white px-8" style={{ paddingTop: 'calc(var(--safe-top) + 72px)', paddingBottom: 'calc(var(--safe-bottom) + 36px)' }}>
-          <div className="flex flex-col items-center text-center">
-            <div className="flex h-24 w-24 items-center justify-center rounded-full bg-[#080808] text-[28px] font-semibold tracking-tight text-white">
-              {initials(call.name)}
-            </div>
-            <h2 className="mt-6 text-[32px] font-semibold tracking-[-0.03em]">{call.name}</h2>
-            <p className="mt-2 text-[15px] text-[#737373]">
-              {call.phase === 'incoming' && 'Incoming voice call'}
-              {call.phase === 'calling' && 'Calling'}
-              {call.phase === 'live' && 'Voice connected'}
-              {call.phase === 'failed' && (call.detail || 'Call failed')}
-            </p>
-          </div>
-          <div className="flex items-center gap-4">
-            {call.phase === 'incoming' && (
-              <button onClick={() => void answerCall()} aria-label="Answer" className="flex h-16 w-16 items-center justify-center rounded-full bg-[#080808] text-white">
-                <PhoneIcon />
-              </button>
-            )}
-            <button onClick={call.phase === 'incoming' ? declineCall : hangup} aria-label={call.phase === 'live' || call.phase === 'calling' ? 'End' : 'Close'} className="flex h-16 w-16 items-center justify-center rounded-full border border-[#080808]">
-              <CloseIcon />
-            </button>
-          </div>
-        </div>
-      )}
-
-      {intro && !legal && (
-        <IntroSheet onContinue={acceptIntro} onPrivacy={() => setLegal('privacy')} />
-      )}
+      {intro && !legal && <IntroSheet onContinue={acceptIntro} onPrivacy={() => setLegal('privacy')} />}
     </div>
   );
 }
 
 function DeviceList({
-  statusLine, peers, messages, onOpen,
+  ready, onlineCount, peers, messages, typing, now, onOpen,
 }: {
-  statusLine: string;
+  ready: boolean;
+  onlineCount: number;
   peers: LanPeer[];
-  messages: Record<string, { text?: string; ts: number; file?: { name: string; mime: string } }[]>;
+  messages: Record<string, LanMessage[]>;
+  typing: Record<string, number>;
+  now: number;
   onOpen: (id: string) => void;
 }) {
+  const [query, setQuery] = useState('');
+  const [filter, setFilter] = useState<'all' | 'unread'>('all');
+  const q = query.trim().toLowerCase();
+  const rows = peers
+    .map(peer => {
+      const thread = messages[peer.id] || [];
+      const last = [...thread].reverse().find(item => item.kind !== 'system') || thread.at(-1);
+      const unread = thread.filter(item => !item.mine && !item.seen && item.kind !== 'system').length;
+      return { peer, last, unread };
+    })
+    .filter(row => !q || row.peer.name.toLowerCase().includes(q))
+    .filter(row => filter === 'all' || row.unread > 0);
+
+  const status = !ready ? 'Looking for this Wi-Fi' : onlineCount === 0 ? 'No one else on this Wi-Fi yet' : `${onlineCount} ${onlineCount === 1 ? 'person' : 'people'} on this Wi-Fi`;
+
   return (
     <>
-      <header className="px-6 pb-4" style={{ paddingTop: 'calc(var(--safe-top) + 20px)' }}>
-        <h1 className="text-[34px] font-semibold leading-none tracking-[-0.04em]">Devices</h1>
-        <p className="mt-2 text-[14px] text-[#737373]">{statusLine}</p>
+      <header className="px-5 pb-3" style={{ paddingTop: 'calc(var(--safe-top) + 18px)' }}>
+        <div className="flex items-end justify-between">
+          <div>
+            <p className="text-[12px] font-semibold uppercase tracking-[0.16em]" style={{ color: 'var(--accent)' }}>NexusGo</p>
+            <h1 className="mt-1 text-[34px] font-semibold leading-none tracking-[-0.045em]">Chats</h1>
+          </div>
+        </div>
+        <p className="mt-2 text-[14px]" style={{ color: 'var(--muted)' }}>{status}</p>
+        <div className="mt-4 flex h-11 items-center gap-2 rounded-full px-3.5" style={{ background: 'var(--surface)', boxShadow: 'var(--shadow)' }}>
+          <SearchIcon />
+          <input value={query} onChange={event => setQuery(event.target.value)} placeholder="Search" aria-label="Search chats" className="flex-1 bg-transparent text-[15px] placeholder:text-[var(--faint)]" />
+        </div>
+        <div className="mt-3 flex gap-2">
+          {(['all', 'unread'] as const).map(key => (
+            <button key={key} type="button" onClick={() => setFilter(key)} className="h-8 rounded-full px-3.5 text-[13px] font-medium" style={{ background: filter === key ? 'var(--ink)' : 'var(--surface)', color: filter === key ? 'var(--bg)' : 'var(--ink)' }}>
+              {key === 'all' ? 'All' : 'Unread'}
+            </button>
+          ))}
+        </div>
       </header>
-      <div className="flex-1 overflow-y-auto">
-        {peers.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center px-10 pb-16 text-center">
-            <Mark />
-            <p className="mt-6 text-[17px] font-medium tracking-[-0.02em]">No one else yet</p>
-            <p className="mt-2 max-w-[260px] text-[15px] leading-relaxed text-[#737373]">
-              Open Nexus on another phone or computer on this Wi-Fi. It appears here on its own.
+      <div className="flex-1 overflow-y-auto px-3 pb-4">
+        {rows.length === 0 ? (
+          <div className="flex h-full flex-col items-center justify-center px-8 pb-16 text-center">
+            <span className="relative flex h-24 w-24 items-center justify-center">
+              <span className="absolute inset-0 animate-ping rounded-full opacity-30" style={{ background: 'var(--accent)' }} />
+              <span className="relative flex h-16 w-16 items-center justify-center rounded-full text-white" style={{ background: 'var(--accent)' }}>
+                <WifiIcon />
+              </span>
+            </span>
+            <p className="mt-6 text-[18px] font-semibold tracking-[-0.03em]">{filter === 'unread' ? 'No unread chats' : 'Anyone on this Wi-Fi'}</p>
+            <p className="mt-2 max-w-[280px] text-[15px] leading-relaxed" style={{ color: 'var(--muted)' }}>
+              {filter === 'unread' ? 'You are caught up.' : 'Open NexusGo on another phone. It shows up here on its own. No account, no internet.'}
             </p>
           </div>
-        ) : (
-          peers.map(peer => {
-            const last = messages[peer.id]?.at(-1);
-            const preview = last?.file
-              ? (last.file.mime.startsWith('audio/') ? 'Voice message' : last.file.name)
-              : (last?.text || peer.about || (peer.linked ? 'Connected' : 'On this Wi-Fi'));
-            return (
-              <button key={peer.id} onClick={() => onOpen(peer.id)} className="flex w-full items-center gap-3.5 px-6 py-3.5 text-left active:bg-[#f7f7f7]">
-                <span className="relative flex h-[52px] w-[52px] shrink-0 items-center justify-center rounded-full bg-[#080808] text-[16px] font-semibold tracking-tight text-white">
-                  {initials(peer.name)}
-                  <span className={`absolute bottom-0 right-0 h-3 w-3 rounded-full border-2 border-white ${peer.linked ? 'bg-[#080808]' : 'bg-[#d4d4d4]'}`} />
+        ) : rows.map(({ peer, last, unread }) => {
+          const online = peer.online ?? peer.linked;
+          const typingNow = isTyping(typing[peer.id], now);
+          const preview = typingNow ? 'typing…' : previewOf(last, online, peer);
+          return (
+            <button key={peer.id} type="button" onClick={() => onOpen(peer.id)} className="mb-1 flex w-full items-center gap-3 rounded-3xl px-3 py-3 text-left active:scale-[0.99]" style={{ background: 'transparent' }}>
+              <Avatar seed={peer.id} size={56} online={online} dim={!online} />
+              <span className="min-w-0 flex-1">
+                <span className="flex items-baseline justify-between gap-3">
+                  <span className="truncate text-[16px] font-semibold tracking-[-0.02em]">{peer.name}</span>
+                  {last && <span className="shrink-0 text-[12px]" style={{ color: unread ? 'var(--accent)' : 'var(--faint)' }}>{clock(last.ts)}</span>}
                 </span>
-                <span className="min-w-0 flex-1">
-                  <span className="flex items-baseline justify-between gap-3">
-                    <span className="truncate text-[16px] font-semibold tracking-[-0.02em]">{peer.name}</span>
-                    {last && <span className="shrink-0 text-[12px] text-[#a3a3a3]">{formatTime(last.ts)}</span>}
-                  </span>
-                  <span className="mt-0.5 block truncate text-[14px] text-[#737373]">{preview}</span>
+                <span className="mt-0.5 flex items-center justify-between gap-2">
+                  <span className="truncate text-[14px]" style={{ color: typingNow ? 'var(--accent)' : 'var(--muted)', fontWeight: typingNow ? 600 : 400 }}>{preview}</span>
+                  {unread > 0 && (
+                    <span className="flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[11px] font-semibold text-white" style={{ background: 'var(--accent)' }}>
+                      {unread > 99 ? '99+' : unread}
+                    </span>
+                  )}
                 </span>
-              </button>
-            );
-          })
-        )}
+              </span>
+            </button>
+          );
+        })}
       </div>
     </>
   );
 }
 
 function ChatView({
-  peer, messages, onBack, onSend, onFile, onCall, onReact, onSeen, sending, receiving,
+  peer, messages, typing, transfers, waiting, now, onBack, onSend, onTyping, onFile, onCancel, onReact, onSeen,
 }: {
   peer: LanPeer;
-  messages: { id: string; mine: boolean; ts: number; text?: string; receipt?: 'sent' | 'delivered' | 'read'; reactions?: { emoji: string; mine: boolean }[]; file?: { name: string; mime: string; size?: number; ms?: number; href?: string; saved?: string; data?: string } }[];
+  messages: LanMessage[];
+  typing: boolean;
+  transfers: LanTransfer[];
+  waiting: { name: string }[];
+  now: number;
   onBack: () => void;
   onSend: (text: string) => void;
+  onTyping: (on: boolean) => void;
   onFile: (file: File, ms?: number) => void;
-  onCall: () => void;
+  onCancel: (id: string) => void;
   onReact: (id: string, emoji: string) => void;
   onSeen: (id: string) => void;
-  sending: string | null;
-  receiving: { name: string; sent: number; size: number } | null;
 }) {
   const [text, setText] = useState('');
   const [picker, setPicker] = useState<string | null>(null);
@@ -383,27 +305,30 @@ function ChatView({
   const rec = useRef<MediaRecorder | null>(null);
   const recTimer = useRef(0);
   const discard = useRef(false);
+  const typeTimer = useRef(0);
+  const online = peer.online ?? peer.linked;
 
-  useEffect(() => {
-    endRef.current?.scrollIntoView({ block: 'end' });
-  }, [messages.length]);
-
+  useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [messages.length, transfers.length, typing]);
   useEffect(() => {
     for (const msg of messages) {
-      if (!msg.mine && !seen.current.has(msg.id)) {
+      if (!msg.mine && msg.kind !== 'system' && !seen.current.has(msg.id)) {
         seen.current.add(msg.id);
         onSeen(msg.id);
       }
     }
   }, [messages, onSeen]);
 
+  function changeText(value: string) {
+    setText(value);
+    onTyping(true);
+    window.clearTimeout(typeTimer.current);
+    typeTimer.current = window.setTimeout(() => onTyping(false), 1200);
+  }
+
   async function startVoice() {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({
-        audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 },
-        video: false,
-      });
-      const types = ['audio/webm;codecs=opus', 'audio/mp4', 'audio/webm', 'audio/ogg;codecs=opus'];
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true, channelCount: 1 }, video: false });
+      const types = ['audio/mp4', 'audio/webm;codecs=opus', 'audio/webm', 'audio/ogg;codecs=opus'];
       const mime = types.find(item => MediaRecorder.isTypeSupported(item)) || '';
       const recorder = new MediaRecorder(stream, mime ? { mimeType: mime } : undefined);
       const chunks: Blob[] = [];
@@ -412,9 +337,8 @@ function ChatView({
       recorder.onstop = () => {
         stream.getTracks().forEach(track => track.stop());
         window.clearInterval(recTimer.current);
-        const blob = new Blob(chunks, { type: recorder.mimeType || mime || 'audio/webm' });
-        const ms = Date.now() - started;
-        if (!discard.current && blob.size > 0) onFile(new File([blob], 'Voice message', { type: blob.type }), ms);
+        const blob = new Blob(chunks, { type: recorder.mimeType || mime || 'audio/mp4' });
+        if (!discard.current && blob.size > 0) onFile(new File([blob], 'Voice message', { type: blob.type }), Date.now() - started);
         discard.current = false;
         setRecording(false);
       };
@@ -428,156 +352,91 @@ function ChatView({
     }
   }
 
-  function stopVoice() {
-    if (rec.current && rec.current.state !== 'inactive') rec.current.stop();
-  }
-
-  function cancelVoice() {
-    discard.current = true;
-    stopVoice();
-  }
-
   return (
     <>
-      <header className="flex items-center gap-1 border-b border-[#efefef] px-2 py-2" style={{ paddingTop: 'calc(var(--safe-top) + 8px)' }}>
-        <button onClick={onBack} aria-label="Back" className="flex h-11 w-11 items-center justify-center"><BackIcon /></button>
-        <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#080808] text-[12px] font-semibold text-white">{initials(peer.name)}</span>
+      <header className="flex items-center gap-1 border-b px-2 py-2" style={{ borderColor: 'var(--line)', background: 'var(--surface)', paddingTop: 'calc(var(--safe-top) + 8px)' }}>
+        <button type="button" onClick={onBack} aria-label="Back" className="flex h-11 w-11 items-center justify-center"><BackIcon /></button>
+        <Avatar seed={peer.id} size={40} online={online} />
         <div className="min-w-0 flex-1 pl-2">
-          <div className="truncate text-[16px] font-semibold tracking-[-0.02em]" title={peer.name}>{peer.name}</div>
-          <div className="text-[12px] text-[#737373]">{peer.linked ? 'Connected' : 'On this Wi-Fi'}</div>
+          <div className="truncate text-[16px] font-semibold tracking-[-0.02em]">{peer.name}</div>
+          <div className="text-[12px]" style={{ color: typing ? 'var(--accent)' : 'var(--muted)' }}>
+            {typing ? 'typing…' : online ? (peer.linked ? 'Connected' : 'On this Wi-Fi') : ago(peer.seen, now)}
+          </div>
         </div>
-        <button onClick={onCall} aria-label="Voice call" className="flex h-11 w-11 items-center justify-center"><PhoneIcon /></button>
       </header>
-      <div className="flex-1 overflow-y-auto px-4 py-5">
+      <div className="nx-chat flex-1 overflow-y-auto px-4 py-4" style={{ background: 'radial-gradient(circle at 12% 0%, color-mix(in srgb, var(--accent) 12%, transparent), transparent 36%), var(--bg)' }}>
         {messages.length === 0 && (
-          <div className="flex h-full flex-col items-center justify-center px-8 text-center">
-            <p className="text-[15px] font-medium">No messages yet</p>
-            <p className="mt-1.5 max-w-[240px] text-[13px] leading-relaxed text-[#737373]">Hold a message to react. Files of any size go straight across.</p>
+          <div className="flex h-full flex-col items-center justify-center text-center">
+            <Avatar seed={peer.id} size={72} />
+            <p className="mt-4 text-[16px] font-semibold">{peer.name}</p>
+            <p className="mt-1 max-w-[240px] text-[13px] leading-relaxed" style={{ color: 'var(--muted)' }}>Messages stay on this Wi-Fi. Say hello.</p>
           </div>
         )}
-        {messages.map(msg => (
-          <div key={msg.id} className={`relative flex ${picker === msg.id ? 'mb-36' : 'mb-4'} ${msg.mine ? 'justify-end' : 'justify-start'}`}>
-            {picker === msg.id && (
-              <div className={`absolute top-full z-10 mt-2 flex w-[232px] flex-wrap rounded-[18px] border border-[#efefef] bg-white p-1.5 shadow-[0_8px_28px_rgba(0,0,0,0.08)] ${msg.mine ? 'right-0' : 'left-0'}`}>
-                {REACTIONS.map(emoji => (
-                  <button
-                    key={emoji}
-                    type="button"
-                    className="flex h-9 w-9 items-center justify-center text-[20px]"
-                    onClick={() => {
-                      const mine = msg.reactions?.find(item => item.mine)?.emoji;
-                      onReact(msg.id, mine === emoji ? '' : emoji);
-                      setPicker(null);
-                    }}
-                  >
-                    {emoji}
-                  </button>
-                ))}
+        {messages.map((msg, index) => {
+          const previous = messages[index - 1];
+          const day = !previous || new Date(previous.ts).toDateString() !== new Date(msg.ts).toDateString();
+          if (msg.kind === 'system') {
+            return (
+              <div key={msg.id}>
+                {day && <DayChip ts={msg.ts} />}
+                <p className="mx-auto my-3 max-w-[280px] rounded-full px-3 py-1.5 text-center text-[12px]" style={{ background: 'var(--chip)', color: 'var(--muted)' }}>{msg.text}</p>
               </div>
-            )}
-            <div
-              className={`max-w-[78%] select-none rounded-[20px] px-3.5 py-2.5 text-[15.5px] leading-snug ${msg.mine ? 'rounded-br-md bg-[#080808] text-white' : 'rounded-bl-md bg-[#f4f4f4] text-[#080808]'}`}
-              style={{ WebkitTouchCallout: 'none', WebkitUserSelect: 'none' }}
-              onContextMenu={event => event.preventDefault()}
-              onPointerDown={event => {
-                const target = event.target as HTMLElement;
-                if (!target.closest('button')) event.preventDefault();
-                window.getSelection()?.removeAllRanges();
-                window.clearTimeout(hold.current);
-                hold.current = window.setTimeout(() => setPicker(msg.id), 380);
-              }}
-              onPointerUp={() => window.clearTimeout(hold.current)}
-              onPointerLeave={() => window.clearTimeout(hold.current)}
-              onPointerCancel={() => window.clearTimeout(hold.current)}
-            >
-              {msg.file ? (
-                msg.file.mime.startsWith('audio/') ? (
-                  <VoiceNote file={msg.file} mine={msg.mine} />
-                ) : (
-                  <button onClick={() => downloadFile(msg.file!)} className="block text-left">
-                    <span className="block underline">{msg.file.name}</span>
-                    <span className={`mt-0.5 block text-[12px] ${msg.mine ? 'text-white/70' : 'text-[#666]'}`}>
-                      {msg.file.saved ? `Saved to ${msg.file.saved}` : 'Download'}
-                      {msg.file.size ? ` · ${formatSize(msg.file.size)}` : ''}
-                    </span>
-                  </button>
-                )
-              ) : msg.text}
-              <span className={`mt-1 flex items-center justify-end gap-1 text-[11px] ${msg.mine ? 'text-white/70' : 'text-[#888]'}`}>
-                {formatTime(msg.ts)}
-                {msg.mine && <Ticks state={msg.receipt || 'sent'} />}
-              </span>
+            );
+          }
+          return (
+            <div key={msg.id}>
+              {day && <DayChip ts={msg.ts} />}
+              <Bubble msg={msg} picker={picker} setPicker={setPicker} onReact={onReact} />
             </div>
-            {!!msg.reactions?.length && (
-              <div className={`absolute -bottom-2 flex gap-1 ${msg.mine ? 'right-2' : 'left-2'}`}>
-                {msg.reactions.map(item => (
-                  <button
-                    key={item.mine ? 'mine' : 'theirs'}
-                    type="button"
-                    className="rounded-full border border-[#efefef] bg-white px-1.5 text-[13px] leading-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)]"
-                    onClick={() => item.mine && onReact(msg.id, '')}
-                  >
-                    {item.emoji}
-                  </button>
-                ))}
-              </div>
-            )}
+          );
+        })}
+        {typing && (
+          <div className="mb-3 flex justify-start">
+            <div className="flex h-9 items-center gap-1 rounded-full px-3" style={{ background: 'var(--theirs)' }}>
+              {[0, 1, 2].map(i => <span key={i} className="h-1.5 w-1.5 rounded-full" style={{ background: 'var(--muted)', animation: `typing-bounce .85s ease-in-out ${i * 0.15}s infinite` }} />)}
+            </div>
           </div>
-        ))}
+        )}
         <div ref={endRef} />
       </div>
-      {(sending || receiving) && (
-        <p className="px-5 pb-1 text-[12px] text-[#737373]">
-          {sending ? `Sending ${sending}` : `Receiving ${receiving!.name}${receiving!.size ? ` · ${Math.round((receiving!.sent / receiving!.size) * 100)}%` : ''}`}
-        </p>
-      )}
+      {transfers.map(transfer => <TransferBar key={transfer.id} transfer={transfer} now={now} onCancel={() => onCancel(transfer.id)} />)}
+      {waiting.map(item => (
+        <p key={item.name} className="px-5 pb-1 text-[12px]" style={{ color: 'var(--muted)' }}>Waiting for {peer.name} · {item.name}</p>
+      ))}
       <form
-        className="flex items-center gap-2 px-3 py-2"
-        style={{ paddingBottom: 'calc(var(--safe-bottom) + 10px)' }}
+        className="flex items-end gap-2 px-3 py-2"
+        style={{ background: 'var(--surface)', paddingBottom: 'calc(var(--safe-bottom) + 10px)' }}
         onSubmit={event => {
           event.preventDefault();
           const value = text.trim();
           if (!value) return;
           setText('');
+          onTyping(false);
           onSend(value);
         }}
       >
         <input ref={fileRef} type="file" className="hidden" onChange={event => {
           const file = event.target.files?.[0];
           event.target.value = '';
-          if (!file) return;
-          onFile(file);
+          if (file) onFile(file);
         }} />
         {recording ? (
           <>
-            <button type="button" onClick={cancelVoice} className="px-2 text-[14px] text-[#737373]">Cancel</button>
-            <div className="flex h-12 flex-1 items-center gap-2.5 rounded-full bg-[#f4f4f4] px-4 text-[15px]">
-              <span className="h-2 w-2 rounded-full bg-[#080808]" />
+            <button type="button" onClick={() => { discard.current = true; rec.current?.stop(); }} className="px-2 text-[14px]" style={{ color: 'var(--muted)' }}>Cancel</button>
+            <div className="flex h-12 flex-1 items-center gap-2 rounded-full px-4" style={{ background: 'var(--chip)' }}>
+              <span className="h-2 w-2 animate-pulse rounded-full" style={{ background: 'var(--accent)' }} />
               <span className="tabular-nums">{formatVoice(elapsed)}</span>
             </div>
-            <button type="button" onClick={stopVoice} aria-label="Send voice message" className="flex h-12 w-12 items-center justify-center rounded-full bg-[#080808] text-white">
-              <SendIcon />
-            </button>
+            <button type="button" aria-label="Send voice message" onClick={() => rec.current?.stop()} className="flex h-12 w-12 items-center justify-center rounded-full text-white" style={{ background: 'var(--accent)' }}><SendIcon /></button>
           </>
         ) : (
           <>
-            <button type="button" aria-label="Send a file" onClick={() => fileRef.current?.click()} className="flex h-12 w-11 items-center justify-center text-[#080808]">
-              <ClipIcon />
-            </button>
-            <input
-              value={text}
-              onChange={event => setText(event.target.value)}
-              placeholder="Message"
-              className="h-12 flex-1 rounded-full bg-[#f4f4f4] px-4 text-[16px] placeholder:text-[#a3a3a3]"
-            />
+            <button type="button" aria-label="Send a file" onClick={() => fileRef.current?.click()} className="flex h-12 w-11 items-center justify-center"><ClipIcon /></button>
+            <input value={text} onChange={event => changeText(event.target.value)} placeholder="Message" className="h-12 flex-1 rounded-full px-4 text-[16px] placeholder:text-[var(--faint)]" style={{ background: 'var(--chip)' }} />
             {text.trim() ? (
-              <button type="submit" aria-label="Send" className="flex h-12 w-12 items-center justify-center rounded-full bg-[#080808] text-white">
-                <SendIcon />
-              </button>
+              <button type="submit" aria-label="Send" className="flex h-12 w-12 items-center justify-center rounded-full text-white" style={{ background: 'var(--accent)' }}><SendIcon /></button>
             ) : (
-              <button type="button" aria-label="Voice message" onClick={() => void startVoice()} className="flex h-12 w-12 items-center justify-center rounded-full bg-[#080808] text-white">
-                <MicIcon />
-              </button>
+              <button type="button" aria-label="Voice message" onClick={() => void startVoice()} className="flex h-12 w-12 items-center justify-center rounded-full text-white" style={{ background: 'var(--ink)' }}><MicIcon /></button>
             )}
           </>
         )}
@@ -586,76 +445,155 @@ function ChatView({
   );
 }
 
+function Bubble({ msg, picker, setPicker, onReact }: { msg: LanMessage; picker: string | null; setPicker: (id: string | null) => void; onReact: (id: string, emoji: string) => void }) {
+  const hold = useRef(0);
+  const mine = msg.mine;
+  return (
+    <div className={`relative mb-2 flex ${picker === msg.id ? 'mb-16' : ''} ${mine ? 'justify-end' : 'justify-start'}`}>
+      <div
+        className="max-w-[82%] rounded-[22px] px-3 py-2 text-[15.5px] leading-snug"
+        style={{ background: mine ? 'var(--mine)' : 'var(--theirs)', color: mine ? 'var(--mine-ink)' : 'var(--ink)', borderBottomRightRadius: mine ? 6 : 22, borderBottomLeftRadius: mine ? 22 : 6, boxShadow: mine ? 'none' : 'var(--shadow)' }}
+        onContextMenu={event => event.preventDefault()}
+        onPointerDown={() => { window.clearTimeout(hold.current); hold.current = window.setTimeout(() => setPicker(msg.id), 360); }}
+        onPointerUp={() => window.clearTimeout(hold.current)}
+        onPointerLeave={() => window.clearTimeout(hold.current)}
+        onPointerCancel={() => window.clearTimeout(hold.current)}
+      >
+        {msg.file ? <FileBody file={msg.file} mine={mine} /> : msg.text}
+        <span className="mt-1 flex items-center justify-end gap-1 text-[11px]" style={{ color: mine ? 'color-mix(in srgb, var(--mine-ink) 72%, transparent)' : 'var(--faint)' }}>
+          {clock(msg.ts)}
+          {mine && <Ticks state={msg.receipt || 'sent'} />}
+        </span>
+      </div>
+      {picker === msg.id && (
+        <div className={`absolute top-full z-10 mt-1 flex gap-1 rounded-full px-1.5 py-1 ${mine ? 'right-0' : 'left-0'}`} style={{ background: 'var(--surface)', boxShadow: 'var(--shadow)' }}>
+          {REACTIONS.map(emoji => (
+            <button key={emoji} type="button" className="flex h-9 w-9 items-center justify-center text-[20px]" onClick={() => { const current = msg.reactions?.find(item => item.mine)?.emoji; onReact(msg.id, current === emoji ? '' : emoji); setPicker(null); }}>{emoji}</button>
+          ))}
+        </div>
+      )}
+      {!!msg.reactions?.length && (
+        <div className={`absolute -bottom-2 flex ${mine ? 'right-3' : 'left-3'}`}>
+          {msg.reactions.map(item => (
+            <button key={item.mine ? 'mine' : 'theirs'} type="button" className="rounded-full border px-1.5 text-[13px] leading-5" style={{ background: 'var(--surface)', borderColor: 'var(--line)' }} onClick={() => item.mine && onReact(msg.id, '')}>{item.emoji}</button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function FileBody({ file, mine }: { file: NonNullable<LanMessage['file']>; mine: boolean }) {
+  const src = fileSrc(file);
+  if (file.mime.startsWith('audio/')) return <VoiceNote file={file} mine={mine} />;
+  if (file.mime.startsWith('image/') && src) {
+    return (
+      <button type="button" onClick={() => openFile(file)} className="block text-left">
+        <img src={src} alt={file.name} className="mb-1 max-h-56 rounded-2xl object-cover" />
+        <span className="text-[12px] opacity-70">{file.saved ? `Saved to ${file.saved}` : file.name}{file.size ? ` · ${formatSize(file.size)}` : ''}</span>
+      </button>
+    );
+  }
+  if (file.mime.startsWith('video/')) {
+    return (
+      <button type="button" onClick={() => openFile(file)} className="block text-left">
+        {src && <img src={src} alt="" className="mb-1 max-h-48 rounded-2xl object-cover" />}
+        <span className="block font-medium">{file.name}</span>
+        <span className="text-[12px] opacity-70">{file.saved ? `Saved to ${file.saved}` : 'Video'}{file.size ? ` · ${formatSize(file.size)}` : ''}</span>
+      </button>
+    );
+  }
+  return (
+    <button type="button" onClick={() => openFile(file)} className="block text-left">
+      <span className="block font-medium underline decoration-current/30">{file.name}</span>
+      <span className="text-[12px] opacity-70">{file.saved ? `Saved to ${file.saved}` : 'File'}{file.size ? ` · ${formatSize(file.size)}` : ''}</span>
+    </button>
+  );
+}
+
+function TransferBar({ transfer, now, onCancel }: { transfer: LanTransfer; now: number; onCancel: () => void }) {
+  const pct = transfer.size ? Math.min(100, Math.round((transfer.sent / transfer.size) * 100)) : 0;
+  const seconds = Math.max(0.4, (now - transfer.t0) / 1000);
+  const speed = transfer.sent / seconds;
+  const left = speed > 0 && transfer.size > transfer.sent ? (transfer.size - transfer.sent) / speed : 0;
+  return (
+    <div className="mx-3 mb-2 rounded-2xl px-3 py-2" style={{ background: 'var(--chip)' }}>
+      <div className="flex items-center justify-between gap-3 text-[12px]">
+        <span className="truncate font-medium">{transfer.mine ? 'Sending' : 'Receiving'} {transfer.name}</span>
+        <button type="button" onClick={onCancel} className="shrink-0 font-medium" style={{ color: 'var(--accent)' }}>Cancel</button>
+      </div>
+      <div className="mt-2 h-1.5 overflow-hidden rounded-full" style={{ background: 'var(--line)' }}>
+        <div className="h-full rounded-full" style={{ width: `${pct}%`, background: 'var(--accent)' }} />
+      </div>
+      <p className="mt-1 text-[11px]" style={{ color: 'var(--muted)' }}>{pct}% · {formatSize(speed)}/s{left ? ` · ${formatVoice(left * 1000)} left` : ''}</p>
+    </div>
+  );
+}
+
 function SettingsView({
-  me, onAbout, onOpen, onErase,
+  me, theme, onTheme, onRename, onAbout, onOpen, onErase,
 }: {
-  me: { id: string; name: string; about?: string; host: string; port: number } | null;
+  me: { id: string; name: string; about?: string; rev?: number } | null;
+  theme: ThemeChoice;
+  onTheme: (choice: ThemeChoice) => void;
+  onRename: (name: string) => Promise<void>;
   onAbout: (about: string) => void;
   onOpen: (kind: LegalKind) => void;
   onErase: () => void;
 }) {
-  const saved = me?.about ?? '';
-  const [about, setAbout] = useState(saved);
-  const [confirmErase, setConfirmErase] = useState(false);
-  useEffect(() => { setAbout(saved); }, [saved]);
+  const [name, setName] = useState(me?.name || '');
+  const [about, setAbout] = useState(me?.about || '');
+  const [confirm, setConfirm] = useState(false);
+  useEffect(() => { setName(me?.name || ''); }, [me?.name]);
+  useEffect(() => { setAbout(me?.about || ''); }, [me?.about]);
+  const dirty = name.trim() && name.trim() !== me?.name;
 
   return (
     <div className="flex-1 overflow-y-auto px-6 pb-16" style={{ paddingTop: 'calc(var(--safe-top) + 20px)' }}>
-      <h1 className="text-[34px] font-semibold leading-none tracking-[-0.04em]">Settings</h1>
-      <div className="mt-8 flex items-center gap-4">
-        <span className="flex h-[72px] w-[72px] items-center justify-center rounded-full bg-[#080808] text-[22px] font-semibold tracking-tight text-white">
-          {me ? initials(me.name) : ''}
-        </span>
+      <p className="text-[12px] font-semibold uppercase tracking-[0.16em]" style={{ color: 'var(--accent)' }}>NexusGo</p>
+      <h1 className="mt-1 text-[34px] font-semibold leading-none tracking-[-0.045em]">You</h1>
+      <div className="mt-6 flex items-center gap-4">
+        <Avatar seed={me?.id || 'me'} size={76} />
         <div className="min-w-0">
           <div className="truncate text-[22px] font-semibold tracking-[-0.03em]">{me?.name || '—'}</div>
-          <div className="mt-1 text-[14px] text-[#737373]">{me?.host || 'Reconnecting'}</div>
+          <div className="mt-1 font-mono text-[12px]" style={{ color: 'var(--muted)' }}>{me ? me.id : 'Connecting'}</div>
         </div>
       </div>
-      <label className="mt-8 block text-[13px] font-medium text-[#737373]" htmlFor="profile-line">Profile</label>
-      <input
-        id="profile-line"
-        value={about}
-        maxLength={80}
-        onChange={event => setAbout(event.target.value)}
-        onBlur={() => { if (about.trim() !== saved) onAbout(about.trim()); }}
-        placeholder="A line under your name"
-        className="mt-2 h-12 w-full rounded-2xl bg-[#f4f4f4] px-4 text-[16px] placeholder:text-[#a3a3a3]"
-      />
-      <p className="mt-2 px-1 text-[13px] text-[#737373]">Name stays with this phone.</p>
-
-      <div className="mt-8 border-t border-[#efefef]">
+      <label className="mt-8 block text-[13px] font-medium" style={{ color: 'var(--muted)' }} htmlFor="display-name">Name</label>
+      <div className="mt-2 flex gap-2">
+        <input id="display-name" value={name} maxLength={24} onChange={event => setName(event.target.value)} className="h-12 flex-1 rounded-2xl px-4 text-[16px]" style={{ background: 'var(--surface)' }} />
+        <button type="button" disabled={!dirty} onClick={() => void onRename(name.trim())} className="h-12 rounded-full px-4 text-[14px] font-semibold text-white disabled:opacity-40" style={{ background: 'var(--accent)' }}>Save</button>
+      </div>
+      <p className="mt-2 px-1 text-[13px] leading-relaxed" style={{ color: 'var(--muted)' }}>
+        You can change this name. People you have talked to see “{me?.name || 'Your name'} is now …” and the chat stays on this phone. The face stays too. Someone else can pick the same words. They cannot become this phone.
+      </p>
+      <label className="mt-6 block text-[13px] font-medium" style={{ color: 'var(--muted)' }} htmlFor="profile-line">Profile</label>
+      <input id="profile-line" value={about} maxLength={80} onChange={event => setAbout(event.target.value)} onBlur={() => { if (about.trim() !== (me?.about || '')) onAbout(about.trim()); }} placeholder="A line under your name" className="mt-2 h-12 w-full rounded-2xl px-4 text-[16px] placeholder:text-[var(--faint)]" style={{ background: 'var(--surface)' }} />
+      <p className="mt-6 text-[13px] font-medium" style={{ color: 'var(--muted)' }}>Appearance</p>
+      <div className="mt-2 grid grid-cols-3 gap-2">
+        {(['system', 'light', 'dark'] as const).map(choice => (
+          <button key={choice} type="button" onClick={() => onTheme(choice)} className="h-10 rounded-full text-[13px] font-medium capitalize" style={{ background: theme === choice ? 'var(--ink)' : 'var(--surface)', color: theme === choice ? 'var(--bg)' : 'var(--ink)' }}>{choice}</button>
+        ))}
+      </div>
+      <div className="mt-8 border-t" style={{ borderColor: 'var(--line)' }}>
         <SettingsRow label="Privacy policy" onClick={() => onOpen('privacy')} />
         <SettingsRow label="Terms" onClick={() => onOpen('terms')} />
         <SettingsRow label="Data on this phone" onClick={() => onOpen('data')} />
       </div>
-
-      {confirmErase ? (
+      {confirm ? (
         <div className="mt-8">
-          <p className="text-[15px] leading-relaxed text-[#262626]">
-            This clears the profile line and messages still open in Nexus. The name stays. Files already in Downloads stay.
-          </p>
-          <div className="mt-4 flex items-center gap-3">
-            <button
-              type="button"
-              onClick={() => { setConfirmErase(false); onErase(); }}
-              className="h-11 rounded-full bg-[#080808] px-5 text-[15px] font-medium text-white"
-            >
-              Erase
-            </button>
-            <button type="button" onClick={() => setConfirmErase(false)} className="h-11 px-3 text-[15px] text-[#525252]">
-              Cancel
-            </button>
+          <p className="text-[15px] leading-relaxed">This clears messages, queued sends, and the profile line on this phone. Your name and face stay, so the same people still recognize you. Files already in Downloads stay.</p>
+          <div className="mt-4 flex gap-3">
+            <button type="button" onClick={() => { setConfirm(false); onErase(); }} className="h-11 rounded-full px-5 text-[15px] font-medium text-white" style={{ background: 'var(--ink)' }}>Erase</button>
+            <button type="button" onClick={() => setConfirm(false)} className="h-11 px-3 text-[15px]" style={{ color: 'var(--muted)' }}>Cancel</button>
           </div>
         </div>
       ) : (
-        <button type="button" onClick={() => setConfirmErase(true)} className="mt-8 text-[15px] underline underline-offset-4">
-          Erase on this phone
-        </button>
+        <button type="button" onClick={() => setConfirm(true)} className="mt-8 text-[15px] underline underline-offset-4">Erase on this phone</button>
       )}
-
-      <p className="mt-12 text-[13px] text-[#737373]">
-        Nexus {APP_VERSION}
-        <span className="px-2 text-[#d4d4d4]">·</span>
+      <p className="mt-12 text-[13px]" style={{ color: 'var(--muted)' }}>
+        NexusGo {APP_VERSION}
+        <span className="px-2">·</span>
         <a href={`mailto:${CONTACT}`} className="underline underline-offset-4">{CONTACT}</a>
       </p>
     </div>
@@ -664,40 +602,119 @@ function SettingsView({
 
 function SettingsRow({ label, onClick }: { label: string; onClick: () => void }) {
   return (
-    <button type="button" onClick={onClick} className="flex w-full items-center justify-between border-b border-[#efefef] py-4 text-left text-[16px] tracking-[-0.01em]">
+    <button type="button" onClick={onClick} className="flex w-full items-center justify-between border-b py-4 text-left text-[16px]" style={{ borderColor: 'var(--line)' }}>
       {label}
-      <span aria-hidden className="text-[#a3a3a3]">
-        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-          <path d="M9 6l6 6-6 6" />
-        </svg>
+      <span aria-hidden style={{ color: 'var(--faint)' }}>›</span>
+    </button>
+  );
+}
+
+function TabButton({ active, label, onClick }: { active: boolean; label: string; onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className="py-3 text-[13px] font-semibold tracking-wide" style={{ color: active ? 'var(--accent)' : 'var(--faint)' }}>{label}</button>
+  );
+}
+
+function DayChip({ ts }: { ts: number }) {
+  const date = new Date(ts);
+  const today = new Date();
+  const yday = new Date(today);
+  yday.setDate(today.getDate() - 1);
+  const label = date.toDateString() === today.toDateString() ? 'Today' : date.toDateString() === yday.toDateString() ? 'Yesterday' : date.toLocaleDateString([], { month: 'short', day: 'numeric' });
+  return <p className="my-3 text-center text-[11px] font-medium uppercase tracking-[0.14em]" style={{ color: 'var(--faint)' }}>{label}</p>;
+}
+
+function VoiceNote({ file, mine }: { file: NonNullable<LanMessage['file']>; mine: boolean }) {
+  const audio = useRef<HTMLAudioElement>(null);
+  const [playing, setPlaying] = useState(false);
+  const src = file.href || (file.data ? `data:${file.mime};base64,${file.data}` : '');
+  const bars = Array.from({ length: 14 }, (_, i) => 8 + ((file.name.length * 13 + i * 17) % 18));
+  return (
+    <button type="button" className="flex items-center gap-2" onClick={() => {
+      const node = audio.current;
+      if (!node) return;
+      if (node.paused) { void node.play(); setPlaying(true); } else { node.pause(); setPlaying(false); }
+    }}>
+      {src && <audio ref={audio} src={src} preload="metadata" onEnded={() => setPlaying(false)} />}
+      <span className="flex h-8 w-8 items-center justify-center rounded-full" style={{ background: mine ? 'var(--mine-ink)' : 'var(--ink)', color: mine ? 'var(--mine)' : 'var(--bg)' }}>{playing ? '❚❚' : '▶'}</span>
+      <span className="flex h-6 items-end gap-0.5">
+        {bars.map((h, i) => <span key={i} className="w-0.5 rounded-full" style={{ height: playing ? h : Math.max(6, h * 0.55), background: 'currentColor', opacity: 0.8 }} />)}
       </span>
+      <span className="text-[12px] tabular-nums">{formatVoice(file.ms || 0)}</span>
     </button>
   );
 }
 
-function TabButton({ active, label, onClick, children }: { active: boolean; label: string; onClick: () => void; children: ReactNode }) {
-  return (
-    <button onClick={onClick} className={`flex flex-col items-center gap-1 py-2.5 text-[11px] font-medium tracking-wide ${active ? 'text-[#080808]' : 'text-[#b0b0b0]'}`}>
-      {children}
-      {label}
-    </button>
-  );
+function Ticks({ state }: { state: NonNullable<LanMessage['receipt']> }) {
+  if (state === 'queued') return <svg width="12" height="12" viewBox="0 0 12 12" aria-label="Waiting"><circle cx="6" cy="6" r="4.2" fill="none" stroke="currentColor" strokeWidth="1.2" /><path d="M6 3.5V6l1.6 1.2" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" /></svg>;
+  if (state === 'sent') return <svg width="14" height="10" viewBox="0 0 14 10" aria-label="Sent"><path d="M1 5.2l3.2 3.2L12.5 1" fill="none" stroke="currentColor" strokeWidth="1.4" /></svg>;
+  const read = state === 'read';
+  return <svg width="18" height="10" viewBox="0 0 18 10" aria-label={read ? 'Read' : 'Delivered'} style={{ color: read ? 'var(--tick)' : 'currentColor' }}><path d="M1 5.2l3.2 3.2L9.5 2" fill="none" stroke="currentColor" strokeWidth="1.5" /><path d="M6 5.2l3.2 3.2L16.5 1" fill="none" stroke="currentColor" strokeWidth="1.5" /></svg>;
 }
 
-function Mark() {
-  return (
-    <svg width="56" height="56" viewBox="0 0 56 56" aria-hidden>
-      <circle cx="22" cy="28" r="12" fill="#080808" />
-      <circle cx="36" cy="28" r="12" fill="none" stroke="#080808" strokeWidth="2.5" />
-    </svg>
-  );
+function applyTheme(choice: ThemeChoice) {
+  const dark = choice === 'dark' || (choice === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
+  document.documentElement.classList.toggle('dark', dark);
+  document.documentElement.style.colorScheme = dark ? 'dark' : 'light';
+  return dark;
 }
 
-function downloadFile(file: { name: string; mime: string; href?: string; saved?: string; data?: string }) {
-  if (file.saved) {
-    toast.success(`${file.name} is in ${file.saved}`);
-    return;
+async function paintStatus(dark: boolean) {
+  try {
+    const { Capacitor } = await import('@capacitor/core');
+    if (!Capacitor.isNativePlatform()) return;
+    const { StatusBar, Style } = await import('@capacitor/status-bar');
+    await StatusBar.setStyle({ style: dark ? Style.Light : Style.Dark });
+    await StatusBar.setBackgroundColor({ color: dark ? '#100e16' : '#f4f1ea' }).catch(() => undefined);
+  } catch { /* browser */ }
+}
+
+function isTyping(ts: number | undefined, now: number) {
+  if (!ts) return false;
+  return ts > now || now - ts < 2800;
+}
+function previewOf(last: LanMessage | undefined, online: boolean, peer: LanPeer) {
+  if (!last) return peer.about || (online ? 'On this Wi-Fi' : ago(peer.seen, Date.now()));
+  if (last.kind === 'system') return last.text || '';
+  if (last.file) {
+    if (last.file.mime.startsWith('audio/')) return 'Voice message';
+    if (last.file.mime.startsWith('image/')) return 'Photo';
+    if (last.file.mime.startsWith('video/')) return 'Video';
+    return last.file.name;
   }
+  return last.text || '';
+}
+function ago(ts: number | undefined, now: number) {
+  if (!ts) return 'Away';
+  const s = Math.max(1, Math.round((now - ts) / 1000));
+  if (s < 60) return 'Just left';
+  if (s < 3600) return `Last seen ${Math.round(s / 60)}m ago`;
+  if (s < 86400) return `Last seen ${Math.round(s / 3600)}h ago`;
+  return `Last seen ${Math.round(s / 86400)}d ago`;
+}
+function clock(ts: number) {
+  return new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+}
+function formatSize(bytes: number) {
+  if (!bytes || bytes < 0) return '0 B';
+  if (bytes < 1024) return `${Math.round(bytes)} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+  return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+}
+function formatVoice(ms: number) {
+  const total = Math.max(0, Math.round(ms / 1000));
+  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
+}
+function fileSrc(file: NonNullable<LanMessage['file']>) {
+  if (file.thumb?.startsWith('data:')) return file.thumb;
+  if (file.thumb) return `data:image/jpeg;base64,${file.thumb}`;
+  if (file.mime.startsWith('image/') && file.href) return file.href;
+  if (file.mime.startsWith('image/') && file.data) return `data:${file.mime};base64,${file.data}`;
+  return '';
+}
+function openFile(file: NonNullable<LanMessage['file']>) {
+  if (file.saved) { toast.success(`${file.name} is in ${file.saved}`); return; }
   const href = file.href || (file.data ? `data:${file.mime};base64,${file.data}` : '');
   if (!href) return;
   const a = document.createElement('a');
@@ -706,111 +723,12 @@ function downloadFile(file: { name: string; mime: string; href?: string; saved?:
   a.click();
 }
 
-function formatTime(ts: number): string {
-  if (!ts) return '';
-  return new Date(ts).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+function Icon({ children }: { children: ReactNode }) {
+  return <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">{children}</svg>;
 }
-
-function formatSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
-  if (bytes < 1024 * 1024 * 1024) return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
-  return `${(bytes / (1024 * 1024 * 1024)).toFixed(1)} GB`;
-}
-
-function formatVoice(ms: number): string {
-  const total = Math.max(0, Math.round(ms / 1000));
-  return `${Math.floor(total / 60)}:${String(total % 60).padStart(2, '0')}`;
-}
-
-function Ticks({ state }: { state: 'sent' | 'delivered' | 'read' }) {
-  const strong = state === 'read';
-  if (state === 'sent') {
-    return (
-      <svg width="14" height="10" viewBox="0 0 14 10" aria-label="Sent">
-        <path d="M1 5.2l3.2 3.2L12.5 1" fill="none" stroke="currentColor" strokeWidth="1.4" />
-      </svg>
-    );
-  }
-  return (
-    <svg width="18" height="10" viewBox="0 0 18 10" aria-label={strong ? 'Read' : 'Delivered'} className={strong ? 'text-white' : ''}>
-      <path d="M1 5.2l3.2 3.2L9.5 2" fill="none" stroke="currentColor" strokeWidth={strong ? 1.8 : 1.4} />
-      <path d="M6 5.2l3.2 3.2L16.5 1" fill="none" stroke="currentColor" strokeWidth={strong ? 1.8 : 1.4} />
-    </svg>
-  );
-}
-
-function VoiceNote({ file, mine }: { file: { mime: string; ms?: number; href?: string; data?: string }; mine: boolean }) {
-  const audio = useRef<HTMLAudioElement>(null);
-  const [playing, setPlaying] = useState(false);
-  const src = file.href || (file.data ? `data:${file.mime};base64,${file.data}` : '');
-  if (!src) return <span>Voice message{file.ms ? ` · ${formatVoice(file.ms)}` : ''}</span>;
-  return (
-    <button
-      type="button"
-      className="flex items-center gap-2"
-      onClick={() => {
-        const node = audio.current;
-        if (!node) return;
-        if (node.paused) { void node.play(); setPlaying(true); }
-        else { node.pause(); setPlaying(false); }
-      }}
-    >
-      <audio ref={audio} src={src} preload="metadata" onEnded={() => setPlaying(false)} />
-      <span className={`flex h-8 w-8 items-center justify-center rounded-full ${mine ? 'bg-white text-[#080808]' : 'bg-[#080808] text-white'}`}>
-        {playing ? <PauseIcon /> : <PlayIcon />}
-      </span>
-      <span className="text-[13px]">{formatVoice(file.ms || 0)}</span>
-    </button>
-  );
-}
-
-function Icon({ children, size = 22 }: { children: ReactNode; size?: number }) {
-  return (
-    <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
-      {children}
-    </svg>
-  );
-}
-function DevicesIcon({ active }: { active?: boolean }) {
-  return (
-    <Icon>
-      <rect x="3.5" y="4.5" width="17" height="11" rx="2" fill={active ? 'currentColor' : 'none'} stroke={active ? 'none' : 'currentColor'} />
-      {active && <rect x="5.2" y="6.2" width="13.6" height="7.6" rx="1" fill="white" />}
-      <path d="M8 19.5h8" />
-      <path d="M12 15.5v4" />
-    </Icon>
-  );
-}
-function PersonIcon({ active }: { active?: boolean }) {
-  return (
-    <Icon>
-      <circle cx="12" cy="8" r="3.1" fill={active ? 'currentColor' : 'none'} />
-      <path d="M5.2 19.2c1.3-3.1 3.6-4.6 6.8-4.6s5.5 1.5 6.8 4.6" fill={active ? 'currentColor' : 'none'} />
-    </Icon>
-  );
-}
-function BackIcon() {
-  return <Icon><path d="M14.5 5.5L8 12l6.5 6.5" /></Icon>;
-}
-function PhoneIcon() {
-  return <Icon><path d="M8.2 4.8h2.1l1 3.6-1.8 1.1a11 11 0 0 0 5 5l1.1-1.8 3.6 1v2.1a1.8 1.8 0 0 1-2 1.8A14.2 14.2 0 0 1 6.4 6.8a1.8 1.8 0 0 1 1.8-2z" /></Icon>;
-}
-function CloseIcon() {
-  return <Icon><path d="M7 7l10 10M17 7L7 17" /></Icon>;
-}
-function ClipIcon() {
-  return <Icon><path d="M8.2 12.2V7.8a3.8 3.8 0 0 1 7.6 0v7.6a2.8 2.8 0 0 1-5.6 0V9.2" /></Icon>;
-}
-function MicIcon() {
-  return <Icon size={18}><rect x="9" y="3" width="6" height="10" rx="3" /><path d="M6.5 11a5.5 5.5 0 0 0 11 0" /><path d="M12 16.5V20" /></Icon>;
-}
-function SendIcon() {
-  return <Icon size={18}><path d="M12 19V6" /><path d="M6.5 11.5L12 6l5.5 5.5" /></Icon>;
-}
-function PlayIcon() {
-  return <Icon size={14}><path d="M9 7.5v9l8-4.5-8-4.5z" fill="currentColor" stroke="none" /></Icon>;
-}
-function PauseIcon() {
-  return <Icon size={14}><path d="M8 7h2.2v10H8zM13.8 7H16v10h-2.2z" fill="currentColor" stroke="none" /></Icon>;
-}
+function BackIcon() { return <Icon><path d="M14.5 5.5L8 12l6.5 6.5" /></Icon>; }
+function ClipIcon() { return <Icon><path d="M8.2 12.2V7.8a3.8 3.8 0 0 1 7.6 0v7.6a2.8 2.8 0 0 1-5.6 0V9.2" /></Icon>; }
+function MicIcon() { return <Icon><rect x="9" y="3" width="6" height="10" rx="3" /><path d="M6.5 11a5.5 5.5 0 0 0 11 0" /><path d="M12 16.5V20" /></Icon>; }
+function SendIcon() { return <Icon><path d="M12 19V6" /><path d="M6.5 11.5L12 6l5.5 5.5" /></Icon>; }
+function SearchIcon() { return <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="var(--faint)" strokeWidth="1.8"><circle cx="11" cy="11" r="7" /><path d="M20 20l-3.5-3.5" /></svg>; }
+function WifiIcon() { return <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="white" strokeWidth="1.7" strokeLinecap="round"><path d="M5 9.5a10 10 0 0 1 14 0" /><path d="M8 13a6 6 0 0 1 8 0" /><path d="M12 17h.01" /></svg>; }

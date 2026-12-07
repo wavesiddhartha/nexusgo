@@ -15,7 +15,7 @@ export function InAppLegal({
   onBack: () => void;
 }) {
   return (
-    <article className="fixed inset-0 z-[70] overflow-y-auto bg-white text-[#080808]">
+    <article className="fixed inset-0 z-[70] overflow-y-auto" style={{ background: 'var(--bg)', color: 'var(--ink)' }}>
       <div style={{ paddingTop: 'calc(var(--safe-top) + 8px)' }}>
         <LegalBody
           title={title}

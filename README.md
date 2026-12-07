@@ -1,6 +1,8 @@
 # NEXUS — nexusgo.me
 
-**Instant peer-to-peer communication. Same Wi-Fi or anywhere. No accounts. No cloud.**
+**Chat, voice notes, and files on the same Wi-Fi. No account. No cloud.**
+
+The Play app discovers phones on the local network and connects to them directly. It does not use the signaling server. Live voice and video calls are not in this release — see [store/PLAY_STORE_RELEASE.md](store/PLAY_STORE_RELEASE.md) for that choice and for the identity rules (a device key, a name you can change, and “Hinata is now Gojo”).
 
 ---
 
@@ -72,7 +74,7 @@ A connects to B, C, D via WebRTC ──► mesh broadcast
 ## Getting started
 
 ### Prerequisites
-- Node.js ≥ 20
+- Node.js ≥ 24 (Capacitor 9’s CLI requires it)
 - pnpm ≥ 9  →  `npm i -g pnpm@9`
 
 ```bash
@@ -260,15 +262,13 @@ The project already asks for camera (scan and video calls), microphone (voice an
 
 ## Android app (Play Store)
 
-The Play build is the on-Wi-Fi app: chat, voice, and files between phones on the same network. No account. The privacy policy is in the app and at [nexusgo.me/privacy](https://nexusgo.me/privacy). Terms are at [nexusgo.me/terms](https://nexusgo.me/terms). Publish those two pages before you submit, because Play Console checks the URL.
+The Play build is the on-Wi-Fi app: chat, voice messages, and files between phones on the same network. No account. No live calls. The privacy policy is in the app and at [nexusgo.me/privacy](https://nexusgo.me/privacy). Terms are at [nexusgo.me/terms](https://nexusgo.me/terms). Publish those two pages before you submit, because Play Console checks the URL. Contact is contactwithworth@gmail.com.
 
-Listing text, the data-safety answers, the foreground-service declaration, and the signing steps are in [apps/web/store/play-console.md](apps/web/store/play-console.md).
+The step-by-step checklist, data-safety answers, content rating, and listing text are in [store/PLAY_STORE_RELEASE.md](store/PLAY_STORE_RELEASE.md).
 
 ```bash
 cd apps/web/android
-keytool -genkeypair -v -keystore nexus-upload.jks -keyalg RSA -keysize 2048 -validity 10000 -alias nexus
-cp keystore.properties.example keystore.properties
-# fill the two passwords, then:
+./create-upload-keystore.sh
 cd ..
 pnpm build:android
 cd android && ./gradlew bundleRelease
@@ -278,4 +278,4 @@ The bundle is `apps/web/android/app/build/outputs/bundle/release/app-release.aab
 
 ## License
 
-MIT — [nexusgo.me](https://nexusgo.me) · [mail@nexusgo.me](mailto:mail@nexusgo.me)
+MIT — [nexusgo.me](https://nexusgo.me) · [contactwithworth@gmail.com](mailto:contactwithworth@gmail.com)

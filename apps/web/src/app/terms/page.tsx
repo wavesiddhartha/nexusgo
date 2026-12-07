@@ -3,8 +3,8 @@ import { LegalDocument } from '@/components/legal/LegalDocument';
 import { termsSections } from '@/legal/copy';
 
 export const metadata: Metadata = {
-  title: 'Terms · Nexus',
-  description: 'Terms for the Nexus Android app.',
+  title: 'Terms · NexusGo',
+  description: 'Terms for the NexusGo Android app.',
   alternates: { canonical: '/terms' },
 };
 

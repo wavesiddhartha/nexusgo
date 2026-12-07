@@ -18,8 +18,8 @@ const dmMono = DM_Mono({
 });
 
 export const metadata: Metadata = {
-  title:       'nexusgo',
-  description: 'Instant, private, serverless communication. No accounts. No cloud.',
+  title:       'NexusGo',
+  description: 'Chat, voice notes, and files with anyone on your Wi-Fi. No account.',
   manifest:    '/manifest.json',
   metadataBase: new URL('https://nexusgo.me'),
   icons: {
@@ -28,21 +28,21 @@ export const metadata: Metadata = {
     apple: '/icon-192.png',
   },
   openGraph: {
-    title:       'nexusgo',
-    description: 'Instant peer-to-peer communication. No accounts. No cloud.',
+    title:       'NexusGo',
+    description: 'Chat, voice notes, and files with anyone on your Wi-Fi. No account.',
     url:         'https://nexusgo.me',
-    siteName:    'nexusgo',
+    siteName:    'NexusGo',
     type:        'website',
   },
   twitter: {
     card:        'summary',
-    title:       'nexusgo',
-    description: 'Instant peer-to-peer communication. No accounts. No cloud.',
+    title:       'NexusGo',
+    description: 'Chat, voice notes, and files with anyone on your Wi-Fi. No account.',
   },
   other: {
     'mobile-web-app-capable':          'yes',
     'apple-mobile-web-app-capable':    'yes',
-    'apple-mobile-web-app-title':      'nexusgo',
+    'apple-mobile-web-app-title':      'NexusGo',
     'apple-mobile-web-app-status-bar': 'default',
   },
 };
@@ -52,14 +52,14 @@ export const viewport: Viewport = {
   initialScale:    1,
   maximumScale:    1,
   userScalable:    false,
-  themeColor:      '#ffffff',
+  themeColor:      '#f4f1ea',
   viewportFit:     'cover',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
     <html lang="en" className={`${dmSans.variable} ${dmMono.variable}`}>
-      <body className="font-sans antialiased bg-white text-black">
+      <body className="font-sans antialiased">
         {children}
         <Toaster
           position="bottom-center"

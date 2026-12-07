@@ -31,7 +31,7 @@ export function LegalBody({
             {section.heading}
           </h2>
           {section.body.map(paragraph => (
-            <p key={paragraph} className="mt-2 text-[15.5px] leading-relaxed text-[#262626]">
+            <p key={paragraph} className="mt-2 text-[15.5px] leading-relaxed" style={{ color: 'var(--ink)' }}>
               {paragraph}
             </p>
           ))}
@@ -54,13 +54,13 @@ export function LegalDocument({
   sections: LegalSection[];
 }) {
   return (
-    <article className="fixed inset-0 overflow-y-auto bg-white text-[#080808]">
+    <article className="fixed inset-0 overflow-y-auto" style={{ background: 'var(--bg)', color: 'var(--ink)' }}>
       <div style={{ paddingTop: '48px' }}>
         <LegalBody
           title={title}
           kicker={kicker}
           sections={sections}
-          leading={<a href="/" className="text-[13px] font-medium tracking-[0.14em]">NEXUS</a>}
+          leading={<a href="/" className="text-[13px] font-semibold uppercase tracking-[0.16em]" style={{ color: 'var(--accent)' }}>NexusGo</a>}
         />
       </div>
     </article>

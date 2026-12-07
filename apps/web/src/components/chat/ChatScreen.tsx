@@ -17,7 +17,7 @@ function FileModal({ onClose, onSelect }: { onClose: () => void; onSelect: (f: a
   const options = [
     { label: 'Photo or Image', sub: 'JPEG · PNG · GIF · WebP',       accept: 'image/*',  icon: 'image' },
     { label: 'Video',          sub: 'MP4 · MOV · WebM',              accept: 'video/*',  icon: 'video' },
-    { label: 'Any File',       sub: 'Up to 2 GB · direct P2P',       accept: undefined,  icon: 'file'  },
+    { label: 'Any File',       sub: 'Direct P2P',       accept: undefined,  icon: 'file'  },
   ];
 
   const pick = (accept?: string) => {

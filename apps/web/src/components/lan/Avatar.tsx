@@ -13,6 +13,11 @@ export function toneColor(tone: Tone): string {
   return `var(--${tone})`;
 }
 
+/** Fixed pastel fills so a face looks the same everywhere, on any card colour. */
+const FACE_FILL: Record<Tone, string> = {
+  mint: '#bfeccf', peach: '#ffd3a6', lilac: '#d6c8ff', pink: '#ffc2d9', sky: '#bfe3ff', cream: '#ffe9a8', aqua: '#bdeee4',
+};
+
 /** Pastel blob face. The shape and colour come only from the device id. */
 export function Avatar({
   seed, size = 52, online, dim,
@@ -37,11 +42,11 @@ export function Avatar({
         : 'M31 47h4M45 47h4M36 55c3 2 6 2 8 0';
   return (
     <span className="relative inline-flex shrink-0" style={{ width: size, height: size, opacity: dim ? 0.55 : 1 }} aria-hidden>
-      <svg viewBox="0 0 80 80" width={size} height={size}>
-        {shape === 0 && <circle cx="40" cy="40" r="34" fill={toneColor(tone)} />}
-        {shape === 1 && <rect x="8" y="8" width="64" height="64" rx="22" fill={toneColor(tone)} />}
-        {shape === 2 && <polygon points="40,6 74,68 6,68" fill={toneColor(tone)} />}
-        {shape === 3 && <path d="M40 8l10 22 24 4-16 18 4 24-22-12-22 12 4-24L8 34l24-4z" fill={toneColor(tone)} />}
+      <svg viewBox="0 0 80 80" width={size} height={size} style={{ filter: 'drop-shadow(0 1px 1.5px rgba(22,22,22,0.12))' }}>
+        {shape === 0 && <circle cx="40" cy="40" r="34" fill={FACE_FILL[tone]} />}
+        {shape === 1 && <rect x="8" y="8" width="64" height="64" rx="22" fill={FACE_FILL[tone]} />}
+        {shape === 2 && <polygon points="40,6 74,68 6,68" fill={FACE_FILL[tone]} />}
+        {shape === 3 && <path d="M40 8l10 22 24 4-16 18 4 24-22-12-22 12 4-24L8 34l24-4z" fill={FACE_FILL[tone]} />}
         <path d={face} fill="none" stroke="#161616" strokeWidth="2.4" strokeLinecap="round" />
       </svg>
       {online != null && (

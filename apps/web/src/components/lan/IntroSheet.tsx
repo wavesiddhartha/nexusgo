@@ -13,7 +13,7 @@ export function IntroSheet({
       <h1 className="text-[48px] font-light leading-[0.95] tracking-[-0.045em]" style={{ fontFamily: 'var(--font-display), Outfit, sans-serif' }}>
         Your name
       </h1>
-      <p className="mt-3 text-[16px] leading-snug" style={{ color: 'var(--muted)' }}>Family on this Wi-Fi will see this.</p>
+      <p className="mt-3 text-[16px] leading-snug" style={{ color: 'var(--muted)' }}>No sign-up and no account. Family on this Wi-Fi sees this name and face.</p>
       <div className="mt-8 flex items-center gap-3">
         <Avatar seed={seed || 'nexus'} size={64} />
         <input

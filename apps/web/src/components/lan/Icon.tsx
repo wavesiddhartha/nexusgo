@@ -9,8 +9,8 @@ import {
 
 /**
  * NexusGo UI icons: Lucide (ISC, https://lucide.dev), outline only.
- * One system: 20 px in rows, chips and inline controls; 24 px in bars and big buttons;
- * stroke 2 at 20 px and 1.75 at 24 px; colour always comes from `currentColor`.
+ * One system: 20 px in rows, chips and inline controls; 24 px in bars;
+ * one thin 1.5 stroke everywhere; colour always comes from `currentColor` (black ink).
  */
 const ICONS = {
   add: Plus, 'alert-circle': CircleAlert, 'arrow-undo': Reply, 'arrow-up': ArrowUp, ban: Ban, camera: Camera,
@@ -33,7 +33,7 @@ export function Icon({ name, size = 24, className, style, label }: { name: IconN
   const Glyph = ICONS[name];
   const px = snap(size);
   return (
-    <Glyph size={px} strokeWidth={px >= 24 ? 1.75 : 2} absoluteStrokeWidth={false} className={className} style={style}
+    <Glyph size={px} strokeWidth={1.5} absoluteStrokeWidth={false} className={className} style={style}
       role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true} focusable={false} />
   );
 }

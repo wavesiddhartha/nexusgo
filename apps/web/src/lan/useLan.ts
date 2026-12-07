@@ -316,6 +316,12 @@ export function useLan() {
       if (pack.transfer) setTransfers({ [pack.transfer.id]: pack.transfer });
       setReady(true);
       setStarted(true);
+      // Screenshot scene: an incoming Alert shortly after launch.
+      if (scene === 'alert' && pack.peers[0]) {
+        const first = pack.peers[0];
+        const id = window.setTimeout(() => listeners.current.forEach(fn => fn({ type: 'nudge', peerId: first.id, name: first.name } as LanEvent)), 700);
+        return () => window.clearTimeout(id);
+      }
       return;
     }
     try {

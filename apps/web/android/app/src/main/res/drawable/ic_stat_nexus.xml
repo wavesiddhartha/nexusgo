@@ -1,12 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- NexusGo icon: Mochi, our sleepy line-art friend, with a chat bubble. Original artwork. -->
+<!-- Notification icon: the N monogram, white silhouette. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <group android:pivotX="54" android:pivotY="54" android:scaleX="1.15" android:scaleY="1.15">
-        <group android:translateX="8" android:translateY="19"><path android:pathData="M40 18c15 0 25 11 25 25 0 12-9 19-25 19S15 55 15 43c0-14 10-25 25-25z" android:strokeColor="#FFFFFFFF" android:strokeWidth="3.6" android:strokeLineCap="round" android:strokeLineJoin="round"/></group>
-        <group android:translateX="8" android:translateY="19"><path android:pathData="M29 43c2 2 5 2 7 0M44 43c2 2 5 2 7 0" android:strokeColor="#FFFFFFFF" android:strokeWidth="3.6" android:strokeLineCap="round" android:strokeLineJoin="round"/></group>
-        <group android:translateX="8" android:translateY="19"><path android:pathData="M37 51c2 1.5 4 1.5 6 0" android:strokeColor="#FFFFFFFF" android:strokeWidth="3.6" android:strokeLineCap="round" android:strokeLineJoin="round"/></group>
-        <group android:translateX="-7" android:translateY="3"><path android:pathData="M66 22h18c4.4 0 8 3.6 8 8v6c0 4.4-3.6 8-8 8h-9l-6 5c-.8.7-2-.1-1.8-1.1l.8-3.9H66c-4.4 0-8-3.6-8-8v-6c0-4.4 3.6-8 8-8z" android:fillColor="#FFFFFFFF"/></group>
-    </group>
+    <path android:pathData="M27.194401871530637 12.0V90.90097865054481H40.00064367997019V94.89473684210526H11.293423220985815V90.90097865054481H22.994401871530634V15.993758191560445H11.293423220985815V12.0ZM96.70657677901418 12.0V15.993758191560445H85.08650279798006V96.0H79.35394520006682L24.305906837864924 12.0H48.262182215640415L80.88650279798006 61.361171361019736V15.993758191560445H68.71379723799856V12.0Z" android:fillColor="#FFFFFFFF"/>
 </vector>

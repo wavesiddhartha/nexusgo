@@ -16,15 +16,15 @@ export function InAppLegal({
   onBack: () => void;
 }) {
   return (
-    <article className="fixed inset-0 z-[70] overflow-y-auto" style={{ background: 'var(--bg)', color: 'var(--ink)' }}>
+    <article className="nx-screen-push fixed inset-0 z-[70] overflow-y-auto" style={{ background: 'var(--bg)', color: 'var(--ink)' }}>
       <div style={{ paddingTop: 'calc(var(--safe-top) + 8px)' }}>
         <LegalBody
           title={title}
           kicker={kicker}
           sections={sections}
           leading={
-            <button type="button" onClick={onBack} aria-label="Back" className="nexus-press flex h-10 w-10 items-center justify-center rounded-full" style={{ background: 'var(--fill)' }}>
-              <Icon name="chevron-back" size={20} />
+            <button type="button" onClick={onBack} aria-label="Back" className="nexus-press flex h-11 w-11 items-center justify-center" style={{ color: 'var(--ink)' }}>
+              <Icon name="chevron-back" size={24} />
             </button>
           }
         />

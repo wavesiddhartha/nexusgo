@@ -21,7 +21,7 @@ export const FACE_FILL: Record<Tone, string> = {
 };
 
 /** Two inks only: cobalt and near-black, like a single pen. */
-export const INKS = { blue: '#1C00CA', black: '#151517' } as const;
+export const INKS = { blue: '#000000', black: '#000000' } as const;
 export const INK = INKS.black;
 const PAPER = '#FFFDF8';
 
@@ -97,27 +97,42 @@ export function Illustration({ index, size, label }: { index: number; size: numb
   );
 }
 
+/** One or two initials from a display name: "Hinatan" -> "H", "Mango Lassi" -> "ML". */
+export function initialsOf(name?: string) {
+  const words = (name || '').trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return '';
+  const first = [...words[0]][0] || '';
+  const second = words.length > 1 ? [...words[words.length - 1]][0] || '' : '';
+  return (first + second).toUpperCase();
+}
+
+/**
+ * Editorial monogram: initials in the Tinos serif on a pale grey disc, black ink only.
+ * The old character choice still travels on the wire but is no longer drawn.
+ */
 export function Avatar({
-  seed, choice, size = 52, online, dim,
+  seed, name, size = 52, online, dim,
 }: {
   seed: string;
+  name?: string;
   choice?: string;
   size?: number;
   online?: boolean;
   dim?: boolean;
 }) {
-  const face = faceOf(seed, choice);
+  const letters = initialsOf(name) || (seed || 'N').slice(0, 1).toUpperCase();
+  const two = letters.length > 1;
   return (
-    <span className="relative inline-flex shrink-0" style={{ width: size, height: size, opacity: dim ? 0.55 : 1 }} aria-hidden>
-      <FaceArt face={face} size={size} />
-      {online != null && (
+    <span className="relative inline-flex shrink-0 items-center justify-center rounded-full" style={{ width: size, height: size, opacity: dim ? 0.55 : 1, background: 'var(--fill)', color: 'var(--ink)' }} aria-hidden>
+      <span style={{ fontFamily: 'var(--font-serif), serif', fontWeight: 400, fontSize: size * (two ? 0.38 : 0.46), letterSpacing: two ? '-0.02em' : 0, lineHeight: 1, transform: 'translateY(0.04em)' }}>{letters}</span>
+      {online != null && online && (
         <span
           className="absolute rounded-full"
           style={{
-            right: size * 0.02, bottom: size * 0.02,
-            width: Math.max(11, size * 0.24), height: Math.max(11, size * 0.24),
-            background: online ? 'var(--online)' : '#C7C7CC',
-            boxShadow: '0 0 0 2.5px var(--surface)',
+            right: size * 0.04, bottom: size * 0.04,
+            width: Math.max(8, size * 0.17), height: Math.max(8, size * 0.17),
+            background: 'var(--ink)',
+            boxShadow: '0 0 0 2px var(--surface)',
           }}
         />
       )}

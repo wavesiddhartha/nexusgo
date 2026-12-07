@@ -8,10 +8,28 @@ import './globals.css';
 // Vendored SIL OFL files in src/fonts. next/font/google fetches Google at build time
 // and the CSS it returns is not stable across machines (Node 26 on macOS failed with
 // "Cannot read properties of null (reading '1')" in the Google font loader).
-// Inter (SIL OFL, src/fonts/OFL-Inter.txt): one clean grotesk for everything, variable 400–700.
+// Inter (SIL OFL, src/fonts/OFL-Inter.txt): the neutral UI sans, regular (400) to semibold (600). No light weights.
 const inter = localFont({
-  src: [{ path: '../fonts/Inter-Variable.woff2', weight: '400 700', style: 'normal' }],
+  src: [{ path: '../fonts/Inter-Variable.woff2', weight: '100 900', style: 'normal' }],
   variable: '--font-sans',
+  display: 'swap',
+});
+
+// Bodoni Moda (SIL OFL, src/fonts/OFL-BodoniModa.txt): Didone for the NEXUSGO wordmark, screen titles and the chat-header name.
+// Used at weight 500-600 with optical sizing so the hairlines stay visible.
+const bodoni = localFont({
+  src: [{ path: '../fonts/BodoniModa-Variable.woff2', weight: '400 900', style: 'normal' }],
+  variable: '--font-didone',
+  display: 'swap',
+});
+
+// Tinos (SIL OFL, src/fonts/OFL-Tinos.txt): Times New Roman-metric serif for body and list text.
+const tinos = localFont({
+  src: [
+    { path: '../fonts/Tinos-Regular.woff2', weight: '400', style: 'normal' },
+    { path: '../fonts/Tinos-Bold.woff2', weight: '700', style: 'normal' },
+  ],
+  variable: '--font-serif',
   display: 'swap',
 });
 
@@ -65,23 +83,25 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${inter.variable} ${dmMono.variable}`}>
-      <body className="font-sans antialiased">
+    <html lang="en" className={`${inter.variable} ${bodoni.variable} ${tinos.variable} ${dmMono.variable}`}>
+      <body className="antialiased">
         {children}
         <Toaster
           position="bottom-center"
           offset={84}
           toastOptions={{
             style: {
-              background:    '#0d0d0d',
-              color:         '#fff',
+              background:    '#000000',
+              color:         '#ffffff',
               border:        'none',
-              borderRadius:  '999px',
+              borderRadius:  '0px',
               fontFamily:    'var(--font-sans), Inter, sans-serif',
               fontSize:      '14px',
               fontWeight:    '500',
-              padding:       '12px 16px',
-              boxShadow:     '0 8px 24px rgba(0,0,0,0.16)',
+              letterSpacing: '0.03em',
+              textTransform: 'uppercase',
+              padding:       '14px 16px',
+              boxShadow:     'none',
             },
           }}
         />

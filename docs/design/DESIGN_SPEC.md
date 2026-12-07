@@ -1,3 +1,5 @@
+> **Superseded (Dec 7, 2026, 9:07 PM NPT round):** the current direction is the black-and-white editorial spec in [`zara/DESIGN_SPEC.md`](zara/DESIGN_SPEC.md), with its research in [`zara/RESEARCH.md`](zara/RESEARCH.md). Everything below is the earlier One Year blue spec, kept for history.
+
 # NexusGo design spec — One Year blue + hero vibe (Dec 7, 2026, 8:17 PM NPT round)
 
 Builds on the clean neutral spec below (structure, Inter, pill buttons, hairlines stay). Changes this round:

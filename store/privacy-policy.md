@@ -14,13 +14,13 @@ NexusGo has no signup, no phone number, and no email address. There is no NexusG
 
 The app does not need the internet to find people on the same Wi-Fi or to deliver a message. A quiet ongoing notification keeps the phone visible on that network while NexusGo is running.
 
-## The name and the face
+## The name and the key
 
-The first time you open NexusGo, the phone creates a random device key and an anime-style name and face. The key stays in private app storage. It is not an advertising id. The face is drawn from that key, so it does not change when the name does.
+The first time you open NexusGo, the phone creates a random device key and an anime-style name. The key stays in private app storage. It is not an advertising id. Your picture is simply the initials of your name, drawn on the phone.
 
-You can rename the phone later. The new name is signed by the same key and sent to phones you have met. They keep the old chat and show a line such as “Hinata is now Gojo”. Another person can choose the same display name. They get a different face and a different key, and they cannot take over this phone’s chats or rename it.
+You can rename the phone later. The new name is signed by the same key and sent to phones you have met. They keep the old chat and show a line such as “Hinata is now Gojo”. Another person can choose the same display name. They get a different key, and they cannot take over this phone’s chats or rename it.
 
-If you leave the Wi-Fi and come back, it is still the same phone: same key, same name, same face, same chats.
+If you leave the Wi-Fi and come back, it is still the same phone: same key, same name, same chats.
 
 ## What stays on your phone
 
@@ -58,7 +58,7 @@ NexusGo is not directed at children under 13, and it is listed for adults. Peopl
 
 ## Deletion
 
-Settings → Erase on this phone clears the profile line, the open message history, and messages waiting to send. The name and the device key stay, so the same people still recognize this phone.
+Profile → Delete all my data clears the profile line, the open message history, and messages waiting to send. The name and the device key stay, so the same people still recognize this phone.
 
 Uninstalling NexusGo deletes the name, the device key, and the history. Files already saved in Downloads stay until you delete them yourself. There is no NexusGo account to delete, because none is created. You can also email contactwithworth@gmail.com.
 

@@ -25,14 +25,14 @@ export function useTip(id: string, when: boolean) {
   return { show, done };
 }
 
-/** First-use coach mark: a picture on warm paper, a serif title, one line, and "Got it". */
+/** First-use tip: a small framed picture, a serif title, one line, and GOT IT. */
 export function CoachMark({ open, onDone, title, body, art }: { open: boolean; onDone: () => void; title: string; body: string; art: ReactNode }) {
   return (
     <Sheet open={open} onClose={onDone} label={title}>
       <div className="px-2 pt-1">
-        <div className="flex min-h-[148px] items-center justify-center overflow-hidden rounded-[22px] px-4 py-5" style={{ background: 'var(--paper)' }}>{art}</div>
-        <h2 className="mt-5 text-center text-[26px] font-semibold leading-[1.15]" style={{ letterSpacing: '-0.03em' }}>{title}</h2>
-        <p className="nx-mono mx-auto mt-3 max-w-[300px] text-center text-[13px] leading-relaxed" style={{ color: 'var(--muted)' }}>{body}</p>
+        <div className="flex min-h-[132px] items-center justify-center overflow-hidden border px-4 py-5" style={{ borderColor: 'var(--line)' }}>{art}</div>
+        <h2 className="nx-serif mt-6 text-[28px]">{title}</h2>
+        <p className="mt-3 max-w-[320px] text-[16px] font-normal leading-relaxed" style={{ color: 'var(--ink-soft)' }}>{body}</p>
         <button type="button" onClick={onDone} className="nx-btn nx-btn-primary mt-6 w-full">Got it</button>
       </div>
     </Sheet>

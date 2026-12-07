@@ -15,7 +15,7 @@ export function AstryxRoot({ children }: { children: ReactNode }) {
 export function Sheet({ open, onClose, label, children }: { open: boolean; onClose: () => void; label: string; children: ReactNode }) {
   return (
     <BottomSheet isOpen={open} onOpenChange={next => { if (!next) onClose(); }} label={label} height="hug" padding={0}>
-      <div className="nexus-sheet px-3 pb-3" style={{ paddingBottom: 'calc(var(--safe-bottom) + 12px)', color: 'var(--ink)', fontFamily: 'var(--font-sans), DM Sans, sans-serif' }}>
+      <div className="nexus-sheet px-5 pb-3" style={{ paddingBottom: 'calc(var(--safe-bottom) + 12px)', color: 'var(--ink)' }}>
         {children}
       </div>
     </BottomSheet>
@@ -23,19 +23,20 @@ export function Sheet({ open, onClose, label, children }: { open: boolean; onClo
 }
 
 export function SheetGroup({ children }: { children: ReactNode }) {
-  return <div className="nx-card mt-2 overflow-hidden rounded-[20px]" style={{ background: 'var(--card)' }}>{children}</div>;
+  return <div className="nx-card mt-4 overflow-hidden" style={{ background: 'var(--surface)' }}>{children}</div>;
 }
 
-export function SheetAction({ icon, label, onClick, danger, last }: { icon?: IconName; label: string; onClick: () => void; danger?: boolean; last?: boolean }) {
+export function SheetAction({ icon, label, onClick, danger, last, disabled }: { icon?: IconName; label: string; onClick: () => void; danger?: boolean; last?: boolean; disabled?: boolean }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      className={`flex min-h-[54px] w-full items-center gap-3 px-4 text-left text-[16px] active:bg-[var(--wash)] ${last ? '' : 'border-b'}`}
-      style={{ color: danger ? 'var(--danger)' : 'var(--ink)', borderColor: 'var(--line)' }}
+      disabled={disabled}
+      className={`nx-label flex min-h-[56px] w-full items-center gap-3 px-0 text-left active:bg-[var(--fill)] disabled:opacity-50 ${last ? '' : 'border-b'}`}
+      style={{ color: 'var(--ink)', borderColor: 'var(--line)', fontSize: 13, fontWeight: danger ? 600 : 500 }}
     >
-      {icon && <Icon name={icon} size={22} style={{ color: danger ? 'var(--danger)' : 'var(--accent)' }} />}
       <span className="flex-1">{label}</span>
+      {icon && <Icon name={icon} size={20} />}
     </button>
   );
 }

@@ -54,3 +54,15 @@ The debug build is installed on emulator-5554 (A) and emulator-5556 (B), and bot
 - New app icon (a chat bubble wearing a hero mask with a bolt, on blue), splash, Gen Z micro-copy, and hero empty states and onboarding.
 - Fixes: the WifiPill online colour (undefined var), the HeroArt children layering (the intro avatar was hidden), and the background sheet button wrap.
 - Two-phone re-tests were skipped per instruction.
+
+
+## Dec 7, 2026 — editorial black & white round (9:07 PM NPT)
+- Research and spec: `docs/design/zara/RESEARCH.md`, `docs/design/zara/DESIGN_SPEC.md`.
+- Palette is black, white and greys only; blue and the chat backgrounds are gone. Bodoni Moda (OFL, weight 500–600) for the wordmark, titles and chat-header name; Tinos (OFL, Times New Roman metrics) for body and list text; Inter for small UI text; no light weights, 16 px body, 12 px+ labels, greys no lighter than #555.
+- Square corners everywhere: black or outline buttons, text tabs, hairline rows. Bubbles are black (mine) or white with a hairline (theirs).
+- Reactions are plain emoji ❤️ 👍 😂 😮 😢 😡. Old sticker reactions map to the nearest emoji.
+- Avatars are monochrome initials. The face picker is removed.
+- The profile is down to the name, notifications and sound, and Delete all my data.
+- App icon: a white Bodoni N on black (`docs/design/zara/icon.py`).
+- Verified on emulator B only. The two-phone tests were skipped.
+- Polish and reduction pass: one type scale (Bodoni 36/28/22, Tinos 16, Inter 12–14), 20 px margins, one 220 ms motion curve. The chat header is back · name · ⋯ (Alert, Search, Block and Report are in that sheet). The composer's mic turns into SEND. Profile name editing moved to a sheet. Dividers and badges were removed. Self-critique is in `docs/design/zara/DESIGN_CRITIQUE.md`.

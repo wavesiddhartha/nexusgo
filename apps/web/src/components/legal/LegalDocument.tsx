@@ -23,21 +23,21 @@ export function LegalBody({
       style={{ paddingBottom: 'calc(var(--safe-bottom) + 48px)' }}
     >
       {leading}
-      <h1 className="mt-6 text-[34px] font-semibold leading-none tracking-[-0.04em]">{title}</h1>
-      <p className="mt-3 text-[13px] text-[#737373]">{kicker || `Updated ${UPDATED}`}</p>
+      <h1 className="nx-serif mt-6 text-[36px]">{title}</h1>
+      <p className="nx-micro mt-4 text-[#555555]">{kicker || `Updated ${UPDATED}`}</p>
       {sections.map(section => (
         <section key={section.heading} className="mt-8">
-          <h2 id={anchor(section.heading)} className="text-[16px] font-semibold tracking-[-0.02em]">
+          <h2 id={anchor(section.heading)} className="nx-label" style={{ fontSize: 13, fontWeight: 600 }}>
             {section.heading}
           </h2>
           {section.body.map(paragraph => (
-            <p key={paragraph} className="mt-2 text-[15.5px] leading-relaxed" style={{ color: 'var(--ink)' }}>
+            <p key={paragraph} className="mt-2 text-[16px] font-normal leading-relaxed" style={{ color: 'var(--ink)' }}>
               {paragraph}
             </p>
           ))}
         </section>
       ))}
-      <p className="mt-12 text-[13px] text-[#737373]">
+      <p className="mt-12 text-[16px] text-[#555555]">
         <a href={`mailto:${CONTACT}`} className="underline underline-offset-4">{CONTACT}</a>
       </p>
     </div>
@@ -60,7 +60,7 @@ export function LegalDocument({
           title={title}
           kicker={kicker}
           sections={sections}
-          leading={<a href="/" className="text-[13px] font-semibold uppercase tracking-[0.16em]" style={{ color: 'var(--accent)' }}>NexusGo</a>}
+          leading={<a href="/" className="nx-wordmark text-[28px]" style={{ color: 'var(--ink)' }}>NexusGo</a>}
         />
       </div>
     </article>

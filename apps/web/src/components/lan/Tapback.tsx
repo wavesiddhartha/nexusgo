@@ -2,21 +2,18 @@
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Icon, type IconName } from '@/components/lan/Icon';
-import { Sticker, stickerKey, stickerLabel } from '@/components/lan/Sticker';
+import { REACTIONS, reactionKey, reactionLabel } from '@/components/lan/reactions';
 import type { LanMessage } from '@/lan/useLan';
-import type { ChatBackground } from '@/components/lan/chatBackground';
 
-/** Hero sticker reactions: heart shield, fist bump, laugh mask, lightning wow, sad chibi, fire cape. */
-export const REACTIONS = ['❤️', '👊', '😂', '⚡', '😢', '🔥'];
+export { REACTIONS };
 
-const PILL_H = 54;
+const PILL_H = 52;
 const GAP = 10;
 const ROW_H = 48;
 
 /**
- * iMessage-style tapback: the held bubble lifts above a blurred backdrop, a pill of
- * six reactions springs out above it and the actions sit below. Transform and
- * opacity only, so it stays at 60 fps.
+ * Long-press menu: the held bubble stays put on a white veil, a flat strip of six
+ * standard emoji sits above it and the actions list below. Fades and a short slide only.
  */
 export function Tapback({
   msg, rect, mine, myReaction, onClose, onReact, onReply, onCopy, onInfo, onOpen, onRetry, onDelete,
@@ -34,12 +31,11 @@ export function Tapback({
   onRetry?: () => void;
   onDelete: () => void;
   peerName: string;
-  background: ChatBackground;
 }) {
   const host = useRef<HTMLDivElement>(null);
   const [lifted, setLifted] = useState(false);
   const [closing, setClosing] = useState(false);
-  const [picked, setPicked] = useState(myReaction ? stickerKey(myReaction) : myReaction);
+  const [picked, setPicked] = useState(myReaction ? reactionKey(myReaction) : myReaction);
 
   const actions: { icon: IconName; label: string; run: () => void; danger?: boolean }[] = [
     { icon: 'arrow-undo', label: 'Reply', run: onReply },
@@ -89,52 +85,49 @@ export function Tapback({
 
   return (
     <div className="fixed inset-0 z-40" role="dialog" aria-label="Message actions" onClick={() => close()}
-      style={{ background: 'rgba(255,255,255,0.6)', backdropFilter: 'blur(14px)', WebkitBackdropFilter: 'blur(14px)', opacity: closing ? 0 : 1, transition: 'opacity 150ms ease-out', animation: 'nexus-fade 160ms ease-out' }}>
+      style={{ background: 'rgba(255,255,255,0.92)', opacity: closing ? 0 : 1, transition: 'opacity 220ms var(--ease)', animation: 'nexus-fade 220ms var(--ease)' }}>
       {/* The lifted bubble */}
       <div className="pointer-events-none absolute"
         style={{
           top: rect.top, left: rect.left, width: Math.ceil(rect.width) + 1, maxHeight: height, overflow: rect.height > height ? 'hidden' : 'visible',
-          transform: lifted && !closing ? `translateY(${shift}px) scale(1.035)` : 'none',
-          transformOrigin: mine ? 'right center' : 'left center',
-          transition: 'transform 260ms cubic-bezier(.2,.9,.3,1.2)',
-          filter: 'drop-shadow(0 10px 22px rgba(27,27,31,0.16))',
+          transform: lifted && !closing ? `translateY(${shift}px)` : 'none',
+          transition: 'transform 220ms var(--ease)',
         }}>
         <div ref={host} />
       </div>
       {/* Reactions pill */}
-      <div className="absolute flex items-center gap-0.5 rounded-full px-1.5" role="group" aria-label="React" onClick={event => event.stopPropagation()}
+      <div className="absolute flex items-center px-1" role="group" aria-label="React" onClick={event => event.stopPropagation()}
         style={{
           ...side, top: top - PILL_H - GAP, height: PILL_H,
-          background: 'var(--surface)', boxShadow: 'var(--pencil)',
-          transformOrigin: mine ? 'right bottom' : 'left bottom',
-          animation: 'nexus-spring 420ms cubic-bezier(.2,.9,.3,1) both',
+          background: 'var(--surface)', border: '1px solid var(--ink)',
+          animation: 'nexus-spring 220ms var(--ease) both',
         }}>
         {REACTIONS.map((emoji, index) => {
           const on = picked === emoji;
           return (
-            <button key={emoji} type="button" aria-label={`React: ${stickerLabel(emoji)}`} aria-pressed={on}
+            <button key={emoji} type="button" aria-label={`React: ${reactionLabel(emoji)}`} aria-pressed={on}
               onClick={() => { setPicked(on ? '' : emoji); onReact(emoji); close(); }}
-              className="flex h-11 w-11 items-center justify-center rounded-full transition-transform duration-150 active:scale-125"
-              style={{ background: on ? 'var(--accent-soft)' : 'transparent', animation: `nexus-pop 320ms ${60 + index * 28}ms cubic-bezier(.2,.9,.3,1.3) both` }}>
-              <Sticker emoji={emoji} size={34} />
+              className="relative flex h-11 w-11 items-center justify-center text-[26px] leading-none active:opacity-50"
+              style={{ animation: `nexus-pop 220ms ${index * 15}ms var(--ease) both` }}>
+              {emoji}
+              {on && <span className="absolute bottom-0.5 left-2.5 right-2.5 h-px" style={{ background: 'var(--ink)' }} aria-hidden />}
             </button>
           );
         })}
       </div>
       {/* Actions */}
-      <div className="nx-card absolute w-[236px] overflow-hidden rounded-[18px] py-1" onClick={event => event.stopPropagation()}
+      <div className="absolute w-[220px] overflow-hidden" onClick={event => event.stopPropagation()}
         style={{
           ...side, top: top + height + GAP,
-          background: 'var(--surface)', boxShadow: 'var(--pencil)',
-          transformOrigin: mine ? 'right top' : 'left top',
-          animation: 'nexus-spring 380ms 40ms cubic-bezier(.2,.9,.3,1) both',
+          background: 'var(--surface)', border: '1px solid var(--ink)',
+          animation: 'nexus-spring 220ms 30ms var(--ease) both',
         }}>
         {actions.map((action, index) => (
           <button key={action.label} type="button" onClick={() => close(action.run)}
-            className={`flex h-12 w-full items-center justify-between px-4 text-left text-[16px] active:bg-black/5 ${index < actions.length - 1 ? 'border-b' : ''}`}
-            style={{ color: action.danger ? 'var(--danger)' : 'var(--ink)', borderColor: 'var(--line)' }}>
+            className={`nx-label flex h-12 w-full items-center justify-between px-4 text-left active:bg-[var(--fill)] ${index < actions.length - 1 ? 'border-b' : ''}`}
+            style={{ color: 'var(--ink)', borderColor: 'var(--line)', fontSize: 13, fontWeight: 500 }}>
             {action.label}
-            <Icon name={action.icon} size={20} style={{ color: action.danger ? 'var(--danger)' : 'var(--accent)' }} />
+            <Icon name={action.icon} size={20} />
           </button>
         ))}
       </div>

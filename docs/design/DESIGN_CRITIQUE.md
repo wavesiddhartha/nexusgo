@@ -1,3 +1,5 @@
+> **Current critique (Dec 7, 2026, 9:55 PM NPT):** see [`zara/DESIGN_CRITIQUE.md`](zara/DESIGN_CRITIQUE.md). The text below is the 7:46 PM critique, kept for history.
+
 # NexusGo design critique (7:46 PM build, before the green redesign)
 
 Reviewed from the current build on emulator B (cobalt "One Year" pass) and the earlier violet

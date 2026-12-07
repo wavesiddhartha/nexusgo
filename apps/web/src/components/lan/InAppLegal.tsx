@@ -2,7 +2,7 @@
 
 import { LegalBody } from '@/components/legal/LegalDocument';
 import type { LegalSection } from '@/legal/copy';
-import { Ion } from '@/components/lan/Ion';
+import { Icon } from '@/components/lan/Icon';
 
 export function InAppLegal({
   title,
@@ -24,7 +24,7 @@ export function InAppLegal({
           sections={sections}
           leading={
             <button type="button" onClick={onBack} aria-label="Back" className="nexus-press flex h-10 w-10 items-center justify-center rounded-full" style={{ background: 'var(--fill)' }}>
-              <Ion name="chevron-back" size={20} />
+              <Icon name="chevron-back" size={20} />
             </button>
           }
         />

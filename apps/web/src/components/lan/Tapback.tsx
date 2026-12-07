@@ -1,11 +1,13 @@
 'use client';
 
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
-import { Ion, type IonName } from '@/components/lan/Ion';
+import { Icon, type IconName } from '@/components/lan/Icon';
+import { Sticker, stickerKey, stickerLabel } from '@/components/lan/Sticker';
 import type { LanMessage } from '@/lan/useLan';
 import type { ChatBackground } from '@/components/lan/chatBackground';
 
-export const REACTIONS = ['❤️', '👍', '😂', '😮', '😢', '🙏'];
+/** Hero sticker reactions: heart shield, fist bump, laugh mask, lightning wow, sad chibi, fire cape. */
+export const REACTIONS = ['❤️', '👊', '😂', '⚡', '😢', '🔥'];
 
 const PILL_H = 54;
 const GAP = 10;
@@ -37,13 +39,13 @@ export function Tapback({
   const host = useRef<HTMLDivElement>(null);
   const [lifted, setLifted] = useState(false);
   const [closing, setClosing] = useState(false);
-  const [picked, setPicked] = useState(myReaction);
+  const [picked, setPicked] = useState(myReaction ? stickerKey(myReaction) : myReaction);
 
-  const actions: { icon: IonName; label: string; run: () => void; danger?: boolean }[] = [
+  const actions: { icon: IconName; label: string; run: () => void; danger?: boolean }[] = [
     { icon: 'arrow-undo', label: 'Reply', run: onReply },
-    ...(onCopy ? [{ icon: 'copy' as IonName, label: 'Copy', run: onCopy }] : []),
-    ...(onOpen ? [{ icon: 'open' as IonName, label: 'Open', run: onOpen }] : []),
-    ...(onRetry ? [{ icon: 'reload' as IonName, label: 'Send again', run: onRetry }] : []),
+    ...(onCopy ? [{ icon: 'copy' as IconName, label: 'Copy', run: onCopy }] : []),
+    ...(onOpen ? [{ icon: 'open' as IconName, label: 'Open', run: onOpen }] : []),
+    ...(onRetry ? [{ icon: 'reload' as IconName, label: 'Send again', run: onRetry }] : []),
     { icon: 'information-circle', label: 'Info', run: onInfo },
     { icon: 'trash', label: 'Delete', run: onDelete, danger: true },
   ];
@@ -110,11 +112,11 @@ export function Tapback({
         {REACTIONS.map((emoji, index) => {
           const on = picked === emoji;
           return (
-            <button key={emoji} type="button" aria-label={`React ${emoji}`} aria-pressed={on}
+            <button key={emoji} type="button" aria-label={`React: ${stickerLabel(emoji)}`} aria-pressed={on}
               onClick={() => { setPicked(on ? '' : emoji); onReact(emoji); close(); }}
-              className="flex h-11 w-11 items-center justify-center rounded-full text-[27px] transition-transform duration-150 active:scale-125"
-              style={{ background: on ? 'var(--fill-strong)' : 'transparent', animation: `nexus-pop 320ms ${60 + index * 28}ms cubic-bezier(.2,.9,.3,1.3) both` }}>
-              {emoji}
+              className="flex h-11 w-11 items-center justify-center rounded-full transition-transform duration-150 active:scale-125"
+              style={{ background: on ? 'var(--accent-soft)' : 'transparent', animation: `nexus-pop 320ms ${60 + index * 28}ms cubic-bezier(.2,.9,.3,1.3) both` }}>
+              <Sticker emoji={emoji} size={34} />
             </button>
           );
         })}
@@ -132,7 +134,7 @@ export function Tapback({
             className={`flex h-12 w-full items-center justify-between px-4 text-left text-[16px] active:bg-black/5 ${index < actions.length - 1 ? 'border-b' : ''}`}
             style={{ color: action.danger ? 'var(--danger)' : 'var(--ink)', borderColor: 'var(--line)' }}>
             {action.label}
-            <Ion name={action.icon} size={20} style={{ color: action.danger ? 'var(--danger)' : 'var(--ink)' }} />
+            <Icon name={action.icon} size={20} style={{ color: action.danger ? 'var(--danger)' : 'var(--accent)' }} />
           </button>
         ))}
       </div>

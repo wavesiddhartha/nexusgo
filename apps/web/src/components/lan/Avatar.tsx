@@ -21,7 +21,7 @@ export const FACE_FILL: Record<Tone, string> = {
 };
 
 /** Two inks only: cobalt and near-black, like a single pen. */
-export const INKS = { blue: '#2443C9', black: '#151517' } as const;
+export const INKS = { blue: '#1C00CA', black: '#151517' } as const;
 export const INK = INKS.black;
 const PAPER = '#FFFDF8';
 

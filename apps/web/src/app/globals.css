@@ -11,7 +11,7 @@
   --safe-top:    env(safe-area-inset-top,    0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
 
-  /* Neutral first: white, a few greys, near-black ink. Blue is a quiet accent only. */
+  /* White and soft greys, dark-grey text, One Year blue (#1C00CA, sampled from their store screenshots) for action. */
   --ground: #ffffff;
   --bg: #ffffff;
   --bg-grouped: #ffffff;
@@ -21,27 +21,29 @@
   --surface: #ffffff;
   --card: #f7f7f8;
   --card-strong: #ececec;
-  --ink: #0d0d0d;
-  --ink-soft: #5d5d5d;
-  --ink-faint: #8f8f8f;
-  --muted: #5d5d5d;
-  --faint: #8f8f8f;
+  --ink: #1f1f24;
+  --ink-soft: #5c5c66;
+  --ink-faint: #8e8e98;
+  --muted: #5c5c66;
+  --faint: #8e8e98;
   --line: rgba(0, 0, 0, 0.08);
   --ink-line: rgba(0, 0, 0, 0.1);
-  --wash: rgba(0, 0, 0, 0.04);
+  --wash: rgba(28, 0, 202, 0.06);
   --fill: #f4f4f4;
   --fill-strong: #ececec;
-  --mine: #0d0d0d;
+  --mine: #1c00ca;
   --mine-ink: #ffffff;
   --theirs: #f1f1f1;
-  --accent: #6a4fe0;
-  --accent-deep: #5039c4;
-  --accent-soft: #efecfc;
+  --accent: #1c00ca;
+  --accent-deep: #15009e;
+  --accent-soft: #ebe8ff;
   --accent-ink: #ffffff;
-  --primary: #0d0d0d;
-  --primary-press: #2f2f2f;
+  --primary: #1c00ca;
+  --primary-press: #15009e;
   --ok-ink: #1f7a4d;
-  --read: #6a4fe0;
+  --read: #1c00ca;
+  --spark: #ffc531;
+  --hero-red: #ff4d5e;
   --online: #10a37f;
   --danger: #e02e2a;
   --berry: #e02e2a;
@@ -265,9 +267,9 @@ html { overflow-y: scroll; }
 .nx-btn-sm { height: 36px; padding: 0 16px; font-size: 14px; }
 .nx-btn-primary { background: var(--primary); color: #ffffff; }
 .nx-btn-primary:active:not(:disabled) { background: var(--primary-press); }
-.nx-btn-secondary { background: var(--fill); color: var(--ink); }
-.nx-btn-secondary:active:not(:disabled) { background: var(--fill-strong); }
-.nx-btn-ghost { background: transparent; color: var(--ink); }
+.nx-btn-secondary { background: var(--accent-soft); color: var(--accent); }
+.nx-btn-secondary:active:not(:disabled) { background: #dcd6ff; }
+.nx-btn-ghost { background: transparent; color: var(--accent); }
 .nx-btn-ghost:active:not(:disabled) { background: var(--wash); }
 
 .nx-hand-ph::placeholder { color: var(--ink-faint); font-weight: 400; }
@@ -280,3 +282,14 @@ html { overflow-y: scroll; }
 body { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
 dialog, dialog *, [role="dialog"], [role="dialog"] * { -webkit-user-select: none !important; user-select: none !important; -webkit-touch-callout: none; }
 input, textarea, [contenteditable="true"], dialog input, dialog textarea { -webkit-user-select: text !important; user-select: text !important; }
+
+/* Sticker reactions: a quick pop with a little tilt when one lands. */
+@keyframes nx-sticker { 0% { transform: scale(0.2) rotate(-25deg); opacity: 0; } 55% { transform: scale(1.25) rotate(8deg); opacity: 1; } 80% { transform: scale(0.95) rotate(-3deg); } 100% { transform: scale(1) rotate(0); } }
+.nx-sticker-pop { animation: nx-sticker 420ms cubic-bezier(.2,.9,.3,1.2) both; }
+/* Tab icons hop when picked. */
+@keyframes nx-hop { 0% { transform: translateY(0) scale(1); } 40% { transform: translateY(-3px) scale(1.12); } 100% { transform: translateY(0) scale(1); } }
+.nx-hop { animation: nx-hop 300ms var(--ease) both; }
+/* Energy burst behind heroes in onboarding and empty states. */
+@keyframes nx-spin { to { transform: rotate(360deg); } }
+.nx-burst { animation: nx-spin 24s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .nx-sticker-pop, .nx-hop, .nx-burst { animation: none; } }

@@ -44,3 +44,13 @@ The debug build is installed on emulator-5554 (A) and emulator-5556 (B), and bot
   - Android back now closes the top sheet / tapback, then the chat, then returns to Chats.
   - Profile-screen raster ghosting (B, swiftshader) traced to the SVG wavy row dividers; gone with hairlines.
 - Screens: `refine/clean2/01..14` (chats, search, chat, tapback, files, profile, avatar sheet, profile bottom, background sheet, sound sheet, reply, contact sheet, intro, chats after intro). Shot on emulator B only (A offline).
+
+## Round: Gen Z refresh (Dec 7, 2026, evening)
+- The primary colour is now One Year blue `#1C00CA` (sampled rgb 28,0,201; the site token is #1c00ca). Text stays dark grey.
+- In-chat background: a palette button in the header, or a long-press on empty space, opens "Pick a vibe" with live thumbnails. It applies instantly and is saved per chat. The global default stays in Profile.
+- Original hero backgrounds: Hero City, Chibi Squad, Night Patrol, Power Burst and Sky Dash, plus White, Mist and Ink friends. There are no third-party characters.
+- Six original sticker reactions (heart shield, fist bump, laugh mask, lightning wow, sad chibi, fire cape) with a pop animation and sticker badges.
+- Lucide icon system; the inlined Ionicons set is removed.
+- New app icon (a chat bubble wearing a hero mask with a bolt, on blue), splash, Gen Z micro-copy, and hero empty states and onboarding.
+- Fixes: the WifiPill online colour (undefined var), the HeroArt children layering (the intro avatar was hidden), and the background sheet button wrap.
+- Two-phone re-tests were skipped per instruction.

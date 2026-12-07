@@ -1,3 +1,45 @@
+# NexusGo design spec — One Year blue + hero vibe (Dec 7, 2026, 8:17 PM NPT round)
+
+Builds on the clean neutral spec below (structure, Inter, pill buttons, hairlines stay). Changes this round:
+
+## Icon system: Lucide (Dec 7, 2026)
+- All UI icons are `lucide-react`, behind one wrapper `components/lan/Icon.tsx`. The old names are kept, so call sites read `<Icon name="notifications" />`.
+- Sizes snap to 16 (inline meta only), 20 (rows, chips, composer, header) or 24 (tab bar, big tiles).
+- Stroke is 2 at 16/20 px and 1.75 at 24 px. There are no filled variants.
+- Colour comes from `currentColor`. Actions and navigation use accent `#1C00CA`. Placeholder and meta use `--ink-faint`. Destructive uses `--danger`. Icons on blue fills are white.
+- The custom sticker reactions stay as SVG illustrations (`heroArtData.ts`). They are not icons.
+
+## Shape and spacing
+- Radii: 999 for pills and buttons, 22 for bubbles (8 on grouped corners), 20 for cards and sheets, 18 for small surfaces and thumbnails.
+- Spacing runs on a 4 px grid. Screen gutters are 16 px and row height is 52 px. Tap targets are at least 44 px (the header buttons are 44 × 44).
+- Motion: 160–220 ms ease-out for presses and sheets, a 420 ms sticker pop, a tab icon hop and a slow 24 s burst spin. All of it is off under reduced motion.
+
+## Colour
+- **Primary = One Year blue `#1C00CA`** (sampled from the One Year: Daily Journal Play Store screenshots: dominant pixel rgb(28,0,201)–(29,0,202); oneyear.garden's CSS token is `#1c00ca`). Press `#15009E`, soft tint `#EBE8FF`, wash `rgba(28,0,202,.06)`.
+- Primary buttons, my bubbles, send/record, selected filter pills, active tab, switches, unread badges, read ticks, row icons, Back chevron: blue.
+- Secondary buttons: blue tint `#EBE8FF` with blue text. Ghost: blue text.
+- Text stays dark grey `#1F1F24` (soft `#5C5C66`, faint `#8E8E98`). Spark yellow `#FFC531` and hero red `#FF4D5E` appear only inside art/stickers and the tab badge.
+
+## Hero art (all original; no Marvel/DC/anime characters, logos or costumes)
+- Chibi heroes: round head, eye-mask, spiky hair, short cape, bolt chest mark; poses fist-up, hands-on-hips, flying. Single blue ink with flat patches. Source: `refine/genz/art/heroart.py` → `components/lan/heroArtData.ts`.
+- **Chat backgrounds** (tile 240 px, 7–10 % opacity, so bubbles stay readable): Hero City, Chibi Squad, Night Patrol (`#EEF0FA` base), Power Burst, Sky Dash; plus White, Mist, Ink friends.
+- **Sticker reactions** (64×64 SVG, white sticker edge, soft shadow): Heart shield ❤️, Fist bump 👊, Laugh mask 😂, Lightning wow ⚡, Sad chibi 😢, Fire cape 🔥. The emoji is what goes over the wire (older 👍 😮 🙏 map to fist / wow / fire). Applying one plays `nx-sticker-pop` (scale + tilt, 420 ms); badges on bubbles show stickers at 22 px.
+- `HeroArt`: a slowly turning blue-tint energy burst with yellow sparks behind a hero or avatar — onboarding preview, profile avatar, empty states.
+
+## In-chat background
+- Header palette button and the contact sheet "Background" tile open a compact sheet; long-press on empty chat space opens it too.
+- Horizontal live thumbnails (92×132, two mini bubbles); tapping applies instantly to the chat behind. "Use default · X" clears the chat's own pick; "Make default" promotes it.
+- Stored per chat in `nexus.chatbg.peer.v1`; the global default stays in You → Look → Default background (`nexus.chatbg.v2`).
+
+## App icon
+- White chat bubble wearing a blue hero mask, with a yellow bolt, on `#1C00CA`; adaptive foreground/background/monochrome vectors, round + square mipmaps, splash mark on a blue disc, web icons. Source `refine/genz/icon/icon.py`.
+
+## Micro-interactions and copy
+- Active tab: blue pill behind the icon + a small hop. Avatar grid: selected scales 1.06 with a blue ring. Scanning dot pulses.
+- Copy: "Who are you today?", "Let’s go, {name}", "Your squad isn’t here yet", "All caught up. Hero rest unlocked.", "No hits for “q”", "Your vault is empty", "Send a wave 👋", "Pick a vibe", "New look saved ✨".
+
+---
+
 # NexusGo design spec — clean neutral (Dec 7, 2026, 8:04 PM NPT direction)
 
 Replaces the hand-drawn blue spec (kept as `DESIGN_SPEC.blue-handmade.md`). The hand-drawn and green directions are dropped.

@@ -1,13 +1,21 @@
 import { CHARACTERS } from '@/components/lan/characters';
+import { HERO_SCENES } from '@/components/lan/heroArtData';
 
-export type ChatBackground = 'doodles' | 'mint' | 'lavender' | 'plain';
-export const CHAT_BACKGROUNDS: { id: ChatBackground; label: string; base: string }[] = [
+export type ChatBackground = 'plain' | 'lavender' | 'doodles' | 'herocity' | 'chibi' | 'night' | 'power' | 'skydash';
+export const CHAT_BACKGROUNDS: { id: ChatBackground; label: string; base: string; hero?: boolean }[] = [
   { id: 'plain', label: 'White', base: '#ffffff' },
+  { id: 'lavender', label: 'Mist', base: '#f4f4f7' },
   { id: 'doodles', label: 'Ink friends', base: '#ffffff' },
-  { id: 'lavender', label: 'Mist', base: '#f4f4f5' },
-  { id: 'mint', label: 'Cream', base: '#f8f6f1' },
+  { id: 'herocity', label: 'Hero City', base: '#fbfbff', hero: true },
+  { id: 'chibi', label: 'Chibi Squad', base: '#ffffff', hero: true },
+  { id: 'night', label: 'Night Patrol', base: '#eef0fa', hero: true },
+  { id: 'power', label: 'Power Burst', base: '#fffdf6', hero: true },
+  { id: 'skydash', label: 'Sky Dash', base: '#f5f8ff', hero: true },
 ];
+/** The global default lives here; per-chat picks live in PEER_BG_KEY. */
 export const BG_KEY = 'nexus.chatbg.v2';
+export const PEER_BG_KEY = 'nexus.chatbg.peer.v1';
+export function isBackground(id: unknown): id is ChatBackground { return CHAT_BACKGROUNDS.some(item => item.id === id); }
 
 /** A 200 px tile of our ink friends, drawn as faint outlines. */
 function tile(ink: string) {
@@ -24,9 +32,14 @@ function tile(ink: string) {
 }
 
 const cache: Record<string, string> = {};
+const url = (svg: string) => `url("data:image/svg+xml,${encodeURIComponent(svg)}")`;
 export function chatBackgroundStyle(id: ChatBackground): React.CSSProperties {
   const meta = CHAT_BACKGROUNDS.find(item => item.id === id) || CHAT_BACKGROUNDS[0];
-  if (id !== 'doodles') return { backgroundColor: meta.base };
-  cache[id] ||= `url("data:image/svg+xml,${encodeURIComponent(tile('#2443C9'))}")`;
-  return { backgroundColor: meta.base, backgroundImage: cache[id], backgroundSize: '200px 200px', backgroundAttachment: 'local' };
+  if (id === 'plain' || id === 'lavender') return { backgroundColor: meta.base };
+  if (id === 'doodles') {
+    cache[id] ||= url(tile('#1C00CA'));
+    return { backgroundColor: meta.base, backgroundImage: cache[id], backgroundSize: '200px 200px', backgroundAttachment: 'local' };
+  }
+  cache[id] ||= url(HERO_SCENES[id]);
+  return { backgroundColor: meta.base, backgroundImage: cache[id], backgroundSize: '240px 240px', backgroundAttachment: 'local' };
 }

@@ -4,7 +4,7 @@ import { BottomSheet } from '@astryxdesign/core/BottomSheet';
 import { Theme } from '@astryxdesign/core/theme';
 import { neutralTheme } from '@astryxdesign/theme-neutral/built';
 import type { ReactNode } from 'react';
-import { Ion, type IonName } from '@/components/lan/Ion';
+import { Icon, type IconName } from '@/components/lan/Icon';
 
 /** Astryx theme boundary, pinned to light because NexusGo is light only. */
 export function AstryxRoot({ children }: { children: ReactNode }) {
@@ -26,7 +26,7 @@ export function SheetGroup({ children }: { children: ReactNode }) {
   return <div className="nx-card mt-2 overflow-hidden rounded-[20px]" style={{ background: 'var(--card)' }}>{children}</div>;
 }
 
-export function SheetAction({ icon, label, onClick, danger, last }: { icon?: IonName; label: string; onClick: () => void; danger?: boolean; last?: boolean }) {
+export function SheetAction({ icon, label, onClick, danger, last }: { icon?: IconName; label: string; onClick: () => void; danger?: boolean; last?: boolean }) {
   return (
     <button
       type="button"
@@ -34,7 +34,7 @@ export function SheetAction({ icon, label, onClick, danger, last }: { icon?: Ion
       className={`flex min-h-[54px] w-full items-center gap-3 px-4 text-left text-[16px] active:bg-[var(--wash)] ${last ? '' : 'border-b'}`}
       style={{ color: danger ? 'var(--danger)' : 'var(--ink)', borderColor: 'var(--line)' }}
     >
-      {icon && <Ion name={icon} size={22} style={{ color: danger ? 'var(--danger)' : 'var(--accent)' }} />}
+      {icon && <Icon name={icon} size={22} style={{ color: danger ? 'var(--danger)' : 'var(--accent)' }} />}
       <span className="flex-1">{label}</span>
     </button>
   );

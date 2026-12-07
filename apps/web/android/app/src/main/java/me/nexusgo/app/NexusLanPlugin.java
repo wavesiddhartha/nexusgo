@@ -176,8 +176,33 @@ public class NexusLanPlugin extends Plugin {
 
     @PluginMethod
     public void sendChat(PluginCall call) {
-        work(call, () -> NexusEngine.sendChat(call.getString("peerId"), call.getString("text", ""), call.getString("id")));
+        work(call, () -> NexusEngine.sendChat(call.getString("peerId"), call.getString("text", ""), call.getString("id"), call.getObject("reply")));
     }
+
+    @PluginMethod
+    public void settings(PluginCall call) { call.resolve(NexusEngine.settings()); }
+
+    @PluginMethod
+    public void setSound(PluginCall call) {
+        work(call, () -> { NexusEngine.setSound(call.getString("sound", "pebble")); NexusEngine.playTone(call.getString("sound", "pebble")); });
+    }
+
+    @PluginMethod
+    public void previewSound(PluginCall call) { work(call, () -> NexusEngine.playTone(call.getString("sound", "pebble"))); }
+
+    @PluginMethod
+    public void setAlerts(PluginCall call) { work(call, () -> NexusEngine.setAlerts(Boolean.TRUE.equals(call.getBoolean("on", true)))); }
+
+    @PluginMethod
+    public void setPeerAlerts(PluginCall call) {
+        work(call, () -> NexusEngine.setPeerAlerts(call.getString("peerId", ""), Boolean.TRUE.equals(call.getBoolean("on", true))));
+    }
+
+    @PluginMethod
+    public void nudge(PluginCall call) { work(call, () -> NexusEngine.nudge(call.getString("peerId", ""))); }
+
+    @PluginMethod
+    public void dismissAlert(PluginCall call) { work(call, () -> NexusEngine.dismissAlert(call.getString("peerId", ""))); }
 
     /** Opens the system picker and streams the chosen file natively, without passing bytes through the WebView. */
     @PluginMethod

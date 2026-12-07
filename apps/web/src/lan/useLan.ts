@@ -38,11 +38,15 @@ export interface LanEvent {
   seen?: boolean;
   receipt?: LanMessage['receipt'];
   reactions?: { emoji: string; mine: boolean }[];
+  reply?: LanReply;
 }
 
 export interface LanFile {
   name: string; mime: string; size?: number; ms?: number; href?: string; saved?: string; uri?: string; data?: string; thumb?: string;
 }
+/** A quoted message. from is the quoted author's device id. */
+export interface LanReply { id: string; text: string; from: string }
+export interface LanSettings { sound: string; sounds: string[]; alerts: boolean; alertsOff: string[] }
 export interface LanMessage {
   id: string;
   peerId: string;
@@ -54,6 +58,7 @@ export interface LanMessage {
   seen?: boolean;
   file?: LanFile;
   reactions?: { emoji: string; mine: boolean }[];
+  reply?: LanReply;
 }
 export interface LanTransfer {
   id: string; peerId: string; name: string; sent: number; size: number; t0: number; mine: boolean;
@@ -83,7 +88,14 @@ const BLOCK_KEY = 'nexus.blocked.v1';
 type NativeLan = {
   getState(): Promise<{ me: LanMe; peers: LanPeer[]; history?: LanEvent[] }>;
   rename(opts: { name: string }): Promise<void>;
-  sendChat(opts: { peerId: string; text: string; id?: string }): Promise<void>;
+  sendChat(opts: { peerId: string; text: string; id?: string; reply?: LanReply }): Promise<void>;
+  settings(): Promise<LanSettings>;
+  setSound(opts: { sound: string }): Promise<void>;
+  previewSound(opts: { sound: string }): Promise<void>;
+  setAlerts(opts: { on: boolean }): Promise<void>;
+  setPeerAlerts(opts: { peerId: string; on: boolean }): Promise<void>;
+  nudge(opts: { peerId: string }): Promise<void>;
+  dismissAlert(opts: { peerId: string }): Promise<void>;
   pickFile(opts: { peerId: string; kind: 'any' | 'media' }): Promise<{ cancelled?: boolean; id?: string; name?: string; size?: number; mime?: string }>;
   watching(opts: { peerId: string }): Promise<void>;
   markSeen(opts: { peerId: string }): Promise<void>;
@@ -231,6 +243,7 @@ export function useLan() {
         seen: ev.mine ? true : !!ev.seen,
         receipt: ev.mine ? (ev.receipt || pendingReceipts.current[ev.id] || 'sent') : undefined,
         reactions: ev.reactions,
+        reply: ev.reply && typeof ev.reply === 'object' ? ev.reply : undefined,
         file: ev.type === 'file' ? {
           name: ev.name || 'file',
           mime: ev.mime || 'application/octet-stream',
@@ -383,7 +396,7 @@ export function useLan() {
         return;
       }
       if (payload.type === 'rename') await Native.rename({ name: String(payload.name) });
-      else if (payload.type === 'chat') await Native.sendChat({ peerId: String(payload.peerId), text: String(payload.text), id: payload.id ? String(payload.id) : undefined });
+      else if (payload.type === 'chat') await Native.sendChat({ peerId: String(payload.peerId), text: String(payload.text), id: payload.id ? String(payload.id) : undefined, ...(payload.reply ? { reply: payload.reply as LanReply } : {}) });
       else if (payload.type === 'typing') await Native.typing({ peerId: String(payload.peerId), on: !!payload.on });
       else if (payload.type === 'file-begin') await Native.fileBegin({
         peerId: String(payload.peerId), id: String(payload.id), name: String(payload.name),
@@ -519,11 +532,11 @@ export function useLan() {
 
   const rename = (name: string) => sendRaw({ type: 'rename', name });
   /** Optimistic: the bubble shows at once with a clock, then ticks as the network answers. */
-  const sendChat = async (peerId: string, text: string) => {
+  const sendChat = async (peerId: string, text: string, reply?: LanReply) => {
     const id = `m${Date.now().toString(36)}${Math.random().toString(36).slice(2, 8)}`;
-    setMessages(prev => append(prev, { id, peerId, mine: true, ts: Date.now(), text, kind: 'chat', receipt: 'queued', seen: true }));
+    setMessages(prev => append(prev, { id, peerId, mine: true, ts: Date.now(), text, kind: 'chat', receipt: 'queued', seen: true, reply }));
     try {
-      await sendRaw({ type: 'chat', peerId, text, id });
+      await sendRaw({ type: 'chat', peerId, text, id, ...(reply ? { reply } : {}) });
     } catch (err) {
       setMessages(prev => ({
         ...prev,
@@ -616,6 +629,20 @@ export function useLan() {
     });
     setMessages(prev => { const next = { ...prev }; delete next[peerId]; return next; });
   };
+  /* Sounds and alerts live natively so notifications use them even when the app is closed. */
+  const settings = async (): Promise<LanSettings | null> => {
+    if (!native.current || !nativeApi.current) return null;
+    try { return await nativeApi.current.settings(); } catch { return null; }
+  };
+  const setSound = async (sound: string) => { if (native.current && nativeApi.current) await nativeApi.current.setSound({ sound }); };
+  const previewSound = async (sound: string) => { if (native.current && nativeApi.current) await nativeApi.current.previewSound({ sound }); };
+  const setAlerts = async (on: boolean) => { if (native.current && nativeApi.current) await nativeApi.current.setAlerts({ on }); };
+  const setPeerAlerts = async (peerId: string, on: boolean) => { if (native.current && nativeApi.current) await nativeApi.current.setPeerAlerts({ peerId, on }); };
+  const nudge = async (peerId: string) => {
+    if (!native.current || !nativeApi.current) throw new Error('Alerts work in the phone app');
+    await nativeApi.current.nudge({ peerId });
+  };
+  const dismissAlert = async (peerId: string) => { if (native.current && nativeApi.current) await nativeApi.current.dismissAlert({ peerId }); };
   const eraseLocal = async () => {
     setBlockedIds([]);
     try { localStorage.removeItem(BLOCK_KEY); } catch { /* ignore */ }
@@ -633,6 +660,7 @@ export function useLan() {
     waiting: [...waiting, ...Object.values(nativeWaiting)],
     rename, sendChat, pickFile, retryMessage, sendTyping, sendFile, cancelTransfer, sendReact, sendAbout, sendAvatar, sendReceipt, deleteMessage, undoDelete, openFile,
     requestNotifications, eraseLocal, subscribe, watch, block, localNetworkAllowed,
+    settings, setSound, previewSound, setAlerts, setPeerAlerts, nudge, dismissAlert, isNative: () => native.current,
   };
 }
 

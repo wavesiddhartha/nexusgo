@@ -422,7 +422,10 @@ public final class NexusEngine {
         }
     }
 
-    static void sendChat(String peerId, String text, String wanted) throws Exception {
+    static void sendChat(String peerId, String text, String wanted) throws Exception { sendChat(peerId, text, wanted, null); }
+
+    /** reply: the quoted message as {id, text, from}; from is the quoted author's device id. */
+    static void sendChat(String peerId, String text, String wanted, JSONObject reply) throws Exception {
         if (text == null || text.trim().isEmpty()) throw new IllegalArgumentException("Nothing to send");
         Peer peer = requireKnown(peerId);
         String id = wanted != null && wanted.matches("[0-9a-zA-Z_-]{6,40}") && !duplicate(wanted) ? wanted : shortId();
@@ -434,6 +437,8 @@ public final class NexusEngine {
         msg.put("from", myId);
         msg.put("name", myName);
         msg.put("ts", ts);
+        JSONObject quote = cleanReply(reply);
+        if (quote != null) msg.put("reply", quote);
         boolean sent = deliver(peer, msg, true);
         JSObject ev = eventOf(msg, peerId, true);
         ev.put("receipt", sent ? "sent" : "queued");
@@ -870,6 +875,19 @@ public final class NexusEngine {
                 ev.put("peerId", peer.id);
                 ev.put("id", id);
                 ev.put("state", state);
+                emit(ev);
+                return;
+            }
+            if ("nudge".equals(type)) {
+                onNudge(peer, msg);
+                return;
+            }
+            if ("nudge-ack".equals(type)) {
+                JSObject ev = new JSObject();
+                ev.put("type", "nudge-ack");
+                ev.put("peerId", peer.id);
+                ev.put("state", "off".equals(msg.optString("state")) ? "off" : "rang");
+                ev.put("name", peer.name);
                 emit(ev);
                 return;
             }
@@ -1780,7 +1798,28 @@ public final class NexusEngine {
         ev.put("ts", msg.optLong("ts", System.currentTimeMillis()));
         ev.put("mine", mine);
         ev.put("name", mine ? myName : msg.optString("name"));
+        JSONObject quote = cleanReply(msg.optJSONObject("reply"));
+        if (quote != null) ev.put("reply", JSObject.fromJSONObject(quote));
         return ev;
+    }
+
+    private static JSONObject cleanReply(JSONObject reply) {
+        if (reply == null) return null;
+        String id = reply.optString("id", "");
+        if (!id.matches("[0-9a-zA-Z_-]{1,64}")) return null;
+        String text = reply.optString("text", "");
+        if (text.length() > 160) text = text.substring(0, 160);
+        String from = reply.optString("from", "");
+        if (from.length() > 64) from = from.substring(0, 64);
+        try {
+            JSONObject out = new JSONObject();
+            out.put("id", id);
+            out.put("text", text);
+            out.put("from", from);
+            return out;
+        } catch (Exception e) {
+            return null;
+        }
     }
 
     private static void loadIdentity() {
@@ -2080,11 +2119,7 @@ public final class NexusEngine {
     private static void channels() {
         NotificationManager nm = (NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null || Build.VERSION.SDK_INT < 26) return;
-        if (nm.getNotificationChannel("nexus_messages") == null) {
-            NotificationChannel channel = new NotificationChannel("nexus_messages", "Messages", NotificationManager.IMPORTANCE_HIGH);
-            channel.setDescription("Chats and voice messages from phones on this Wi-Fi");
-            nm.createNotificationChannel(channel);
-        }
+        messageChannel();
         if (nm.getNotificationChannel("nexus_files") == null) {
             NotificationChannel channel = new NotificationChannel("nexus_files", "Files", NotificationManager.IMPORTANCE_DEFAULT);
             channel.setDescription("Files arriving from phones on this Wi-Fi");
@@ -2098,13 +2133,211 @@ public final class NexusEngine {
         }
     }
 
-    private static void notifyMessage(Peer peer, String body, boolean file) {
-        if (foreground || app == null) return;
+    /* ── Sounds and alerts ─────────────────────────────────────────────── */
+
+    /** Bundled tones in res/raw (original, generated for NexusGo) plus the system default. */
+    static final String[] SOUNDS = { "default", "pebble", "bloom", "chirp", "marimba", "bubble" };
+    private static final String ALERT_CHANNEL = "nexus_alert_v1";
+    private static final long NUDGE_GAP_MS = 30_000;
+    private static final Map<String, Long> nudgeSent = new ConcurrentHashMap<>();
+    private static final Map<String, Long> nudgeGot = new ConcurrentHashMap<>();
+
+    private static android.content.SharedPreferences prefs() { return app.getSharedPreferences("nexus", Context.MODE_PRIVATE); }
+
+    static String currentSound() {
+        String saved = app == null ? "pebble" : prefs().getString("sound", "pebble");
+        for (String name : SOUNDS) if (name.equals(saved)) return name;
+        return "pebble";
+    }
+
+    private static Uri soundUri(String name) {
+        if ("default".equals(name)) return android.provider.Settings.System.DEFAULT_NOTIFICATION_URI;
+        int res = app.getResources().getIdentifier("tone_" + name, "raw", app.getPackageName());
+        return res == 0 ? android.provider.Settings.System.DEFAULT_NOTIFICATION_URI : Uri.parse("android.resource://" + app.getPackageName() + "/" + res);
+    }
+
+    /** Android fixes a channel's sound once created, so each tone gets its own channel. */
+    private static String messageChannel() {
+        String sound = currentSound();
+        String id = "nexus_msg_" + sound;
+        NotificationManager nm = (NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null || Build.VERSION.SDK_INT < 26) return id;
+        if (nm.getNotificationChannel(id) == null) {
+            NotificationChannel channel = new NotificationChannel(id, "Messages", NotificationManager.IMPORTANCE_HIGH);
+            channel.setDescription("Chats and voice messages from phones on this Wi-Fi");
+            channel.setSound(soundUri(sound), new android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build());
+            channel.enableVibration(true);
+            nm.createNotificationChannel(channel);
+        }
+        // Only one Messages channel is shown in system settings.
+        for (NotificationChannel other : nm.getNotificationChannels()) {
+            String otherId = other.getId();
+            if ((otherId.startsWith("nexus_msg_") || otherId.equals("nexus_messages")) && !otherId.equals(id)) nm.deleteNotificationChannel(otherId);
+        }
+        return id;
+    }
+
+    static void setSound(String name) {
+        boolean known = false;
+        for (String item : SOUNDS) if (item.equals(name)) known = true;
+        if (!known) throw new IllegalArgumentException("Unknown sound");
+        prefs().edit().putString("sound", name).apply();
+        messageChannel();
+    }
+
+    private static android.media.MediaPlayer tonePlayer;
+
+    static synchronized void playTone(String name) {
+        try {
+            if (tonePlayer != null) { tonePlayer.release(); tonePlayer = null; }
+            android.media.MediaPlayer player = new android.media.MediaPlayer();
+            player.setAudioAttributes(new android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build());
+            player.setDataSource(app, soundUri(name));
+            player.setOnCompletionListener(done -> { synchronized (NexusEngine.class) { done.release(); if (tonePlayer == done) tonePlayer = null; } });
+            player.prepare();
+            player.start();
+            tonePlayer = player;
+        } catch (Exception e) {
+            Log.w(TAG, "tone " + e.getMessage());
+        }
+    }
+
+    static boolean alertsOn() { return prefs().getBoolean("alerts", true); }
+
+    static java.util.Set<String> alertsOff() { return new java.util.HashSet<>(prefs().getStringSet("alertsOff", new java.util.HashSet<>())); }
+
+    static void setAlerts(boolean on) { prefs().edit().putBoolean("alerts", on).apply(); }
+
+    static void setPeerAlerts(String peerId, boolean on) {
+        java.util.Set<String> off = alertsOff();
+        if (on) off.remove(peerId); else off.add(peerId);
+        prefs().edit().putStringSet("alertsOff", off).apply();
+    }
+
+    static JSObject settings() {
+        JSObject ret = new JSObject();
+        ret.put("sound", currentSound());
+        JSArray sounds = new JSArray();
+        for (String name : SOUNDS) sounds.put(name);
+        ret.put("sounds", sounds);
+        ret.put("alerts", alertsOn());
+        JSArray off = new JSArray();
+        for (String id : alertsOff()) off.put(id);
+        ret.put("alertsOff", off);
+        return ret;
+    }
+
+    /** A call-like ring that is not a call. One per peer every 30 seconds. */
+    static void nudge(String peerId) throws Exception {
+        Peer peer = requireLinked(peerId);
+        long now = System.currentTimeMillis();
+        Long last = nudgeSent.get(peer.id);
+        if (last != null && now - last < NUDGE_GAP_MS) {
+            long wait = (NUDGE_GAP_MS - (now - last) + 999) / 1000;
+            throw new IllegalStateException("Wait " + wait + " s before alerting again");
+        }
+        JSONObject msg = new JSONObject();
+        msg.put("type", "nudge");
+        msg.put("id", shortId());
+        msg.put("ts", now);
+        write(peer.link, msg);
+        nudgeSent.put(peer.id, now);
+    }
+
+    private static void onNudge(Peer peer, JSONObject msg) throws Exception {
+        long now = System.currentTimeMillis();
+        Long last = nudgeGot.get(peer.id);
+        if (last != null && now - last < NUDGE_GAP_MS - 2000) return;
+        nudgeGot.put(peer.id, now);
+        boolean allowed = alertsOn() && !alertsOff().contains(peer.id);
+        JSONObject ack = new JSONObject();
+        ack.put("type", "nudge-ack");
+        ack.put("id", msg.optString("id"));
+        ack.put("state", allowed ? "rang" : "off");
+        write(peer.link, ack);
+        if (!allowed) return;
+        JSObject sys = new JSObject();
+        sys.put("type", "system");
+        sys.put("peerId", peer.id);
+        sys.put("id", "nudge-" + msg.optString("id", shortId()));
+        sys.put("text", peer.name + " called for your attention");
+        sys.put("ts", now);
+        sys.put("mine", false);
+        sys.put("seen", seenHere(peer));
+        if (!duplicate(sys.getString("id"))) { record(sys); emit(sys); }
+        JSObject ev = new JSObject();
+        ev.put("type", "nudge");
+        ev.put("peerId", peer.id);
+        ev.put("name", peer.name);
+        emit(ev);
+        notifyAlert(peer);
+    }
+
+    private static int alertId(Peer peer) { return 0x4E00000 ^ (peer.id.hashCode() & 0xFFFFF); }
+
+    private static void notifyAlert(Peer peer) {
         if (Build.VERSION.SDK_INT >= 33 && app.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
             != android.content.pm.PackageManager.PERMISSION_GRANTED) return;
         NotificationManager nm = (NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
-        String channel = file ? "nexus_files" : "nexus_messages";
+        long[] pattern = { 0, 700, 350, 700, 350, 1000 };
+        if (Build.VERSION.SDK_INT >= 26 && nm.getNotificationChannel(ALERT_CHANNEL) == null) {
+            NotificationChannel channel = new NotificationChannel(ALERT_CHANNEL, "Alerts", NotificationManager.IMPORTANCE_HIGH);
+            channel.setDescription("When family calls for your attention. Turn off in NexusGo, You, Allow alerts.");
+            int res = app.getResources().getIdentifier("alert_ring", "raw", app.getPackageName());
+            Uri ring = res == 0 ? android.provider.Settings.System.DEFAULT_RINGTONE_URI : Uri.parse("android.resource://" + app.getPackageName() + "/" + res);
+            channel.setSound(ring, new android.media.AudioAttributes.Builder()
+                .setUsage(android.media.AudioAttributes.USAGE_NOTIFICATION_RINGTONE)
+                .setContentType(android.media.AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                .build());
+            channel.enableVibration(true);
+            channel.setVibrationPattern(pattern);
+            nm.createNotificationChannel(channel);
+        }
+        Intent open = new Intent(app, MainActivity.class);
+        open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        open.putExtra("nexus_peer", peer.id);
+        PendingIntent pending = PendingIntent.getActivity(
+            app, alertId(peer), open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification notification = new Notification.Builder(app, ALERT_CHANNEL)
+            .setSmallIcon(R.drawable.ic_stat_nexus)
+            .setContentTitle(peer.name + " is calling for your attention")
+            .setContentText("Not a call. Tap to reply.")
+            .setContentIntent(pending)
+            .setAutoCancel(true)
+            .setCategory(Notification.CATEGORY_REMINDER)
+            .setTimeoutAfter(20_000)
+            .addAction(new Notification.Action.Builder(null, "Reply", pending).build())
+            .build();
+        // Rings like a phone until opened, dismissed, or 20 seconds pass.
+        notification.flags |= Notification.FLAG_INSISTENT;
+        nm.notify(alertId(peer), notification);
+    }
+
+    static void dismissAlert(String peerId) {
+        Peer peer = peers.get(peerId);
+        NotificationManager nm = (NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (peer != null && nm != null) nm.cancel(alertId(peer));
+    }
+
+    private static void notifyMessage(Peer peer, String body, boolean file) {
+        if (app == null) return;
+        if (foreground) {
+            // In the app but not in this chat: play the chosen tone instead of a banner.
+            if (!file) playTone(currentSound());
+            return;
+        }
+        if (Build.VERSION.SDK_INT >= 33 && app.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+            != android.content.pm.PackageManager.PERMISSION_GRANTED) return;
+        NotificationManager nm = (NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return;
+        String channel = file ? "nexus_files" : messageChannel();
         Intent open = new Intent(app, MainActivity.class);
         open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         open.putExtra("nexus_peer", peer.id);

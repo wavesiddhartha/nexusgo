@@ -126,6 +126,11 @@ public class NexusLanPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void deleteMessage(PluginCall call) {
+        work(call, () -> NexusEngine.deleteMessage(call.getString("peerId"), call.getString("id")));
+    }
+
+    @PluginMethod
     public void sendChat(PluginCall call) {
         work(call, () -> NexusEngine.sendChat(call.getString("peerId"), call.getString("text", "")));
     }

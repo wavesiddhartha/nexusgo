@@ -78,6 +78,7 @@ type NativeLan = {
   receipt(opts: { peerId: string; id: string }): Promise<void>;
   requestNotifications(): Promise<void>;
   erase(): Promise<void>;
+  deleteMessage(opts: { peerId: string; id: string }): Promise<void>;
   addListener(event: 'lan', cb: (ev: LanEvent) => void): Promise<PluginListenerHandle>;
 };
 
@@ -115,6 +116,15 @@ export function useLan() {
       setMe(ev.me);
       setPeers(ev.peers);
       setReady(true);
+      return;
+    }
+    if (ev.type === 'delete' && ev.id) {
+      setMessages(prev => {
+        const next = { ...prev };
+        const ids = ev.peerId ? [ev.peerId] : Object.keys(next);
+        for (const key of ids) next[key] = (next[key] || []).filter(item => item.id !== ev.id);
+        return next;
+      });
       return;
     }
     if (ev.type === 'typing' && ev.peerId) {
@@ -335,6 +345,7 @@ export function useLan() {
       else if (payload.type === 'react') await Native.react({ peerId: String(payload.peerId), id: String(payload.id), emoji: String(payload.emoji || '') });
       else if (payload.type === 'profile') await Native.profile({ about: String(payload.about || '') });
       else if (payload.type === 'receipt') await Native.receipt({ peerId: String(payload.peerId), id: String(payload.id) });
+      else if (payload.type === 'delete') await Native.deleteMessage({ peerId: String(payload.peerId), id: String(payload.id) });
       return;
     }
     if (payload.type === 'watching') watchingRef.current = String(payload.peerId || '');
@@ -414,6 +425,11 @@ export function useLan() {
   const sendReact = (peerId: string, id: string, emoji: string) => sendRaw({ type: 'react', peerId, id, emoji });
   const sendAbout = (about: string) => sendRaw({ type: 'profile', about });
   const sendReceipt = (peerId: string, id: string) => sendRaw({ type: 'receipt', peerId, id });
+  const deleteMessage = (peerId: string, id: string, everyone: boolean) => {
+    setMessages(prev => ({ ...prev, [peerId]: (prev[peerId] || []).filter(item => item.id !== id) }));
+    if (everyone) return sendRaw({ type: 'delete', peerId, id });
+    return Promise.resolve();
+  };
   const requestNotifications = async () => {
     if (demoRef.current) return;
     const { Capacitor } = await import('@capacitor/core');
@@ -438,7 +454,7 @@ export function useLan() {
 
   return {
     me, peers, messages, ready, started, demo, transfers, typing, waiting,
-    rename, sendChat, sendTyping, sendFile, cancelTransfer, sendReact, sendAbout, sendReceipt,
+    rename, sendChat, sendTyping, sendFile, cancelTransfer, sendReact, sendAbout, sendReceipt, deleteMessage,
     requestNotifications, eraseLocal, subscribe, watch,
   };
 }

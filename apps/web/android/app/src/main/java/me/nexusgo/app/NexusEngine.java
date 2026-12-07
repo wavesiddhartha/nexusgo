@@ -294,6 +294,23 @@ public final class NexusEngine {
         emit(ev);
     }
 
+    static void deleteMessage(String peerId, String id) throws Exception {
+        if (id == null || id.isEmpty()) return;
+        removeHistory(id);
+        JSObject ev = new JSObject();
+        ev.put("type", "delete");
+        ev.put("peerId", peerId == null ? "" : peerId);
+        ev.put("id", id);
+        emit(ev);
+        Peer peer = peers.get(peerId);
+        if (peer != null && authed(peer)) {
+            JSONObject msg = new JSONObject();
+            msg.put("type", "delete");
+            msg.put("id", id);
+            write(peer.link, msg);
+        }
+    }
+
     static void sendChat(String peerId, String text) throws Exception {
         if (text == null || text.trim().isEmpty()) throw new IllegalArgumentException("Nothing to send");
         Peer peer = requireKnown(peerId);
@@ -720,6 +737,15 @@ public final class NexusEngine {
                 emit(ev);
                 return;
             }
+            if ("delete".equals(type)) {
+                removeHistory(msg.optString("id"));
+                JSObject ev = new JSObject();
+                ev.put("type", "delete");
+                ev.put("peerId", peer.id);
+                ev.put("id", msg.optString("id"));
+                emit(ev);
+                return;
+            }
             if ("chat".equals(type)) {
                 if (duplicate(msg.optString("id"))) return;
                 boolean here = seenHere(peer);
@@ -1067,6 +1093,18 @@ public final class NexusEngine {
 
     private static boolean seenHere(Peer peer) {
         return foreground && peer.id.equals(watching);
+    }
+
+    private static void removeHistory(String id) {
+        if (id == null || id.isEmpty()) return;
+        synchronized (history) {
+            history.removeIf(ev -> id.equals(ev.optString("id")));
+        }
+        synchronized (outbox) {
+            outbox.removeIf(item -> id.equals(item.optString("id")));
+        }
+        saveHistory();
+        saveOutbox();
     }
 
     private static boolean duplicate(String id) {

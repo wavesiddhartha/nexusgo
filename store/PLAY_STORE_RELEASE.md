@@ -32,6 +32,10 @@ cd apps/web/android
 
 That writes `nexus-upload.jks` and `keystore.properties`. Both are gitignored. Keep the keystore offline. If you lose it, you cannot update this listing. In Play Console, turn on **Play App Signing** and let Google hold the app signing key. The keystore above is only the upload key.
 
+## JDK
+
+The Android project compiles as Java 21. Install JDK 21 or newer before Gradle. JDK 17 stops with `invalid source release: 21`. Check with `java -version`.
+
 ## Build the bundle
 
 ```bash

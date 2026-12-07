@@ -75,6 +75,7 @@ A connects to B, C, D via WebRTC ──► mesh broadcast
 
 ### Prerequisites
 - Node.js ≥ 24 (Capacitor 9’s CLI requires it)
+- JDK 21 or newer for the Android build. The project compiles as Java 21. JDK 17 fails with `invalid source release: 21`. On a Mac, `java -version` should say 21 or higher before `./gradlew`.
 - pnpm ≥ 9  →  `npm i -g pnpm@9`
 
 ```bash

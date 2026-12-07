@@ -284,6 +284,13 @@ function onMessage(peer, msg, write, socket) {
     uiSend({ type: 'react', peerId: peer.id, id: msg.id, emoji: msg.emoji || '', mine: false });
     return;
   }
+  if (msg.type === 'delete' && msg.id) {
+    const before = messages.length;
+    for (let i = messages.length - 1; i >= 0; i--) if (messages[i].id === msg.id) messages.splice(i, 1);
+    if (messages.length !== before) save();
+    uiSend({ type: 'delete', peerId: peer.id, id: msg.id });
+    return;
+  }
   if (msg.type === 'chat') {
     if (messages.some(item => item.id === msg.id)) return;
     const here = watching === peer.id;
@@ -558,6 +565,14 @@ async function handleUi(msg) {
       save();
     }
     uiSend({ type: 'react', peerId: msg.peerId, id: msg.id, emoji: msg.emoji || '', mine: true });
+    return;
+  }
+  if (msg.type === 'delete' && msg.peerId && msg.id) {
+    for (let i = messages.length - 1; i >= 0; i--) if (messages[i].id === msg.id) messages.splice(i, 1);
+    save();
+    const peer = peers.get(String(msg.peerId));
+    if (peer && peer.authed && peer.write) peer.write({ type: 'delete', id: msg.id });
+    uiSend({ type: 'delete', peerId: msg.peerId, id: msg.id });
     return;
   }
   if (msg.type === 'chat' && msg.peerId && msg.text) {

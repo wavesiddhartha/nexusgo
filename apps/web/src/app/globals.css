@@ -5,37 +5,53 @@
 /* ── Variables ─────────────────────────────────────────────────────────────── */
 :root {
   --font-sans:   'DM Sans', sans-serif;
+  --font-display:'Outfit', sans-serif;
   --font-mono:   'DM Mono', monospace;
   --safe-top:    env(safe-area-inset-top,    0px);
   --safe-bottom: env(safe-area-inset-bottom, 0px);
-  --bg: #f4f1ea;
-  --surface: #fffcf8;
-  --ink: #1c1428;
-  --muted: #6f657c;
-  --faint: #a398ad;
-  --line: #ebe4da;
-  --mine: #241b33;
-  --mine-ink: #fffaf6;
-  --theirs: #fffcf8;
-  --accent: #ff4d3a;
-  --tick: #8ec5ff;
-  --online: #17a35a;
-  --chip: #efe8df;
-  --shadow: 0 12px 32px rgba(40, 20, 30, 0.08);
+  --bg: #f7f6f3;
+  --surface: #ffffff;
+  --ink: #161616;
+  --muted: #8d8d8d;
+  --faint: #b7b7b7;
+  --line: #eceae6;
+  --mine: #161616;
+  --mine-ink: #ffffff;
+  --theirs: #ffffff;
+  --accent: #161616;
+  --tick: #9ecbff;
+  --online: #3dbe7a;
+  --chip: #f3f1ec;
+  --mint: #d9f3e4;
+  --peach: #ffe4c4;
+  --lilac: #e5dcff;
+  --pink: #ffd6e6;
+  --sky: #d5eeff;
+  --cream: #fff3d2;
+  --aqua: #d4f4ee;
+  --radius: 28px;
+  --shadow: 0 10px 30px rgba(22, 22, 22, 0.04);
 }
 html.dark {
-  --bg: #100e16;
-  --surface: #1b1724;
-  --ink: #f6f1ea;
-  --muted: #b7adc4;
-  --faint: #8d849c;
-  --line: #2e2838;
-  --mine: #ff4d3a;
-  --mine-ink: #fffaf6;
-  --theirs: #2a2438;
-  --tick: #ffffff;
-  --chip: #2a2438;
-  --shadow: 0 12px 32px rgba(0, 0, 0, 0.35);
+  --bg: #121214;
+  --surface: #1c1c1f;
+  --ink: #f6f5f2;
+  --muted: #a1a1a6;
+  --faint: #6e6e73;
+  --line: #2a2a2e;
+  --mine: #f6f5f2;
+  --mine-ink: #121214;
+  --theirs: #242428;
+  --tick: #9ecbff;
+  --chip: #242428;
+  --mint: #1d3b2c;
+  --peach: #3d2e1c;
+  --lilac: #2c2640;
+  --pink: #3d2430;
+  --sky: #1c3040;
+  --cream: #3a3424;
+  --aqua: #1c3834;
+  --shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
 }
 
 /* ── Shell ─────────────────────────────────────────────────────────────────── */

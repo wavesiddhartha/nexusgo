@@ -5,11 +5,11 @@ import type { PluginListenerHandle } from '@capacitor/core';
 import { demoPack } from '@/lan/demo';
 
 export interface LanMe {
-  id: string; name: string; about?: string; host: string; port: number; rev?: number;
+  id: string; name: string; about?: string; avatar?: string; host: string; port: number; rev?: number;
 }
 export interface LanPeer {
   id: string; name: string; host: string; port: number; linked: boolean; online?: boolean;
-  about?: string; seen?: number; rev?: number;
+  about?: string; avatar?: string; seen?: number; rev?: number;
 }
 export interface LanEvent {
   type: string;
@@ -94,7 +94,7 @@ type NativeLan = {
   fileCancel(opts: { peerId: string; id: string }): Promise<void>;
   pair(opts: { id: string; name: string; host: string; port: number }): Promise<void>;
   react(opts: { peerId: string; id: string; emoji: string }): Promise<void>;
-  profile(opts: { about: string }): Promise<void>;
+  profile(opts: { about?: string; avatar?: string }): Promise<void>;
   receipt(opts: { peerId: string; id: string }): Promise<void>;
   requestNotifications(): Promise<void>;
   erase(): Promise<void>;
@@ -400,7 +400,10 @@ export function useLan() {
       });
       else if (payload.type === 'file-cancel') await Native.fileCancel({ peerId: String(payload.peerId), id: String(payload.id) });
       else if (payload.type === 'react') await Native.react({ peerId: String(payload.peerId), id: String(payload.id), emoji: String(payload.emoji || '') });
-      else if (payload.type === 'profile') await Native.profile({ about: String(payload.about || '') });
+      else if (payload.type === 'profile') await Native.profile({
+        ...(payload.about !== undefined ? { about: String(payload.about) } : {}),
+        ...(payload.avatar !== undefined ? { avatar: String(payload.avatar) } : {}),
+      });
       else if (payload.type === 'receipt') await Native.receipt({ peerId: String(payload.peerId), id: String(payload.id) });
       else if (payload.type === 'delete') await Native.deleteMessage({ peerId: String(payload.peerId), id: String(payload.id), everyone: !!payload.everyone });
       return;
@@ -551,6 +554,11 @@ export function useLan() {
   };
   const sendReact = (peerId: string, id: string, emoji: string) => sendRaw({ type: 'react', peerId, id, emoji });
   const sendAbout = (about: string) => sendRaw({ type: 'profile', about });
+  /** Saves the chosen face ("shape.mood.tone") and shares it with linked peers. */
+  const sendAvatar = async (avatar: string) => {
+    setMe(prev => (prev ? { ...prev, avatar } : prev));
+    await sendRaw({ type: 'profile', avatar });
+  };
   const sendReceipt = (peerId: string, id: string) => sendRaw({ type: 'receipt', peerId, id });
   const deleteMessage = (peerId: string, id: string, everyone: boolean) => {
     const msg = (messagesRef.current[peerId] || []).find(item => item.id === id);
@@ -623,7 +631,7 @@ export function useLan() {
   return {
     me, peers: peers.filter(peer => !blockedIds.includes(peer.id)), messages, ready, started, demo, transfers, typing, nativeFiles,
     waiting: [...waiting, ...Object.values(nativeWaiting)],
-    rename, sendChat, pickFile, retryMessage, sendTyping, sendFile, cancelTransfer, sendReact, sendAbout, sendReceipt, deleteMessage, undoDelete, openFile,
+    rename, sendChat, pickFile, retryMessage, sendTyping, sendFile, cancelTransfer, sendReact, sendAbout, sendAvatar, sendReceipt, deleteMessage, undoDelete, openFile,
     requestNotifications, eraseLocal, subscribe, watch, block, localNetworkAllowed,
   };
 }

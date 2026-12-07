@@ -76,7 +76,7 @@ public class NexusLanPlugin extends Plugin {
 
     @PluginMethod
     public void profile(PluginCall call) {
-        NexusEngine.profile(call.getString("about", ""));
+        NexusEngine.profile(call.getString("about"), call.getString("avatar"));
         call.resolve();
     }
 
@@ -166,7 +166,7 @@ public class NexusLanPlugin extends Plugin {
     /** NexusGo is light only: solid bars in the app colour with dark icons. */
     @PluginMethod
     public void systemBars(PluginCall call) {
-        String color = call.getString("color", "#F7F6F3");
+        String color = call.getString("color", "#FFFFFF");
         if (getActivity() == null) { call.resolve(); return; }
         getActivity().runOnUiThread(() -> {
             MainActivity.paintBars(getActivity(), Color.parseColor(color));

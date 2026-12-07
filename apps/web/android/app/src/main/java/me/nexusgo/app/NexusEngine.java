@@ -91,6 +91,8 @@ public final class NexusEngine {
     private static String myId = "";
     private static String myName = "";
     private static String myAbout = "";
+    /** Chosen face, "shape.mood.tone" such as "1.2.peach"; empty means derived from the device id. */
+    private static String myAvatar = "";
     private static String myPub = "";
     private static String myPriv = "";
     private static PrivateKey privateKey;
@@ -118,6 +120,7 @@ public final class NexusEngine {
         long noticed;
         long lastDial;
         String about = "";
+        String avatar = "";
         boolean verified;
         boolean online;
         boolean dialing;
@@ -218,16 +221,24 @@ public final class NexusEngine {
         emitState();
     }
 
-    static void profile(String about) {
-        if (about == null) about = "";
+    static String cleanAvatar(String raw) {
+        if (raw == null) return "";
+        String v = raw.trim();
+        return v.matches("[a-z0-9.]{1,24}") ? v : "";
+    }
+
+    static void profile(String about, String avatar) {
+        if (about == null) about = myAbout;
         about = about.trim();
         if (about.length() > 80) about = about.substring(0, 80);
         myAbout = about;
+        if (avatar != null) myAvatar = cleanAvatar(avatar);
         saveIdentity(true);
         try {
             JSONObject msg = new JSONObject();
             msg.put("type", "profile");
             msg.put("about", myAbout);
+            msg.put("avatar", myAvatar);
             msg.put("name", myName);
             msg.put("from", myId);
             for (Peer peer : peers.values()) if (authed(peer)) write(peer.link, msg);
@@ -270,6 +281,7 @@ public final class NexusEngine {
         blocked.clear();
         saveBlocked();
         myAbout = "";
+        myAvatar = "";
         synchronized (history) { history.clear(); }
         synchronized (outbox) { outbox.clear(); }
         synchronized (incoming) {
@@ -283,6 +295,7 @@ public final class NexusEngine {
             JSONObject msg = new JSONObject();
             msg.put("type", "profile");
             msg.put("about", "");
+            msg.put("avatar", "");
             msg.put("name", myName);
             msg.put("from", myId);
             for (Peer peer : peers.values()) if (authed(peer)) write(peer.link, msg);
@@ -732,6 +745,7 @@ public final class NexusEngine {
         hello.put("pub", myPub);
         hello.put("nonce", link.nonce);
         if (!myAbout.isEmpty()) hello.put("about", myAbout);
+        if (!myAvatar.isEmpty()) hello.put("avatar", myAvatar);
         String payload = NexusCrypto.helloPayload(myId, myName, myRev, tcpPort, link.nonce);
         hello.put("sig", NexusCrypto.sign(privateKey, payload));
         write(link, hello);
@@ -766,6 +780,7 @@ public final class NexusEngine {
         peer.online = true;
         applyRev(peer, msg.optString("name"), msg.optInt("rev"), previous, previousRev);
         if (!msg.optString("about").isEmpty()) peer.about = msg.optString("about");
+        if (msg.has("avatar")) peer.avatar = cleanAvatar(msg.optString("avatar"));
         link.peer = peer;
         if (!link.helloSent) sendHello(link);
         JSONObject proof = new JSONObject();
@@ -832,6 +847,7 @@ public final class NexusEngine {
             }
             if ("profile".equals(type)) {
                 peer.about = msg.optString("about", "");
+                if (msg.has("avatar")) peer.avatar = cleanAvatar(msg.optString("avatar"));
                 savePeers();
                 emitState();
                 return;
@@ -1774,6 +1790,7 @@ public final class NexusEngine {
             myPub = saved.optString("pub");
             myName = saved.optString("name");
             myAbout = saved.optString("about", "");
+            myAvatar = cleanAvatar(saved.optString("avatar", ""));
             myRev = Math.max(1, saved.optInt("rev", 1));
             mySeq = saved.optLong("seq", 1) + 1000;
         } else {
@@ -1810,6 +1827,7 @@ public final class NexusEngine {
             obj.put("rev", myRev);
             obj.put("seq", mySeq);
             obj.put("about", myAbout);
+            obj.put("avatar", myAvatar);
             obj.put("pub", myPub);
             obj.put("priv", myPriv);
             writeAtomic(new File(app.getFilesDir(), "identity.json"), obj.toString());
@@ -1835,6 +1853,7 @@ public final class NexusEngine {
             peer.host = obj.optString("host", "");
             peer.port = obj.optInt("port");
             peer.about = obj.optString("about", "");
+            peer.avatar = cleanAvatar(obj.optString("avatar", ""));
             peer.seen = obj.optLong("seen");
             peer.verified = obj.optBoolean("verified") && !peer.pub.isEmpty();
             peer.online = false;
@@ -1860,6 +1879,7 @@ public final class NexusEngine {
                 obj.put("host", peer.host == null ? "" : peer.host);
                 obj.put("port", peer.port);
                 obj.put("about", peer.about == null ? "" : peer.about);
+                obj.put("avatar", peer.avatar == null ? "" : peer.avatar);
                 obj.put("seen", peer.seen);
                 obj.put("verified", true);
                 arr.put(obj);
@@ -1945,6 +1965,7 @@ public final class NexusEngine {
         me.put("id", myId);
         me.put("name", myName);
         me.put("about", myAbout);
+        me.put("avatar", myAvatar);
         me.put("host", myHost == null ? "" : myHost);
         me.put("port", tcpPort);
         me.put("rev", myRev);
@@ -1968,6 +1989,7 @@ public final class NexusEngine {
             obj.put("linked", authed(peer));
             obj.put("online", peer.online || authed(peer));
             obj.put("about", peer.about == null ? "" : peer.about);
+            obj.put("avatar", peer.avatar == null ? "" : peer.avatar);
             obj.put("seen", peer.seen);
             obj.put("rev", peer.rev);
             arr.put(obj);

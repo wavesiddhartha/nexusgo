@@ -210,7 +210,13 @@ function DeviceList({
     .filter(row => !q || row.peer.name.toLowerCase().includes(q))
     .filter(row => filter === 'all' || row.unread > 0);
 
-  const status = !ready ? 'Looking for this Wi-Fi' : onlineCount === 0 ? 'No one else on this Wi-Fi yet' : `${onlineCount} ${onlineCount === 1 ? 'person' : 'people'} on this Wi-Fi`;
+  const status = !ready
+    ? 'Looking for this Wi-Fi'
+    : peers.length === 0
+      ? 'No one else on this Wi-Fi yet'
+      : onlineCount === 0
+        ? 'No one here right now'
+        : `${onlineCount} ${onlineCount === 1 ? 'person' : 'people'} on this Wi-Fi`;
 
   return (
     <>
@@ -562,7 +568,7 @@ function SettingsView({
       <label className="mt-8 block text-[13px] font-medium" style={{ color: 'var(--muted)' }} htmlFor="display-name">Name</label>
       <div className="mt-2 flex gap-2">
         <input id="display-name" value={name} maxLength={24} onChange={event => setName(event.target.value)} className="h-12 flex-1 rounded-2xl px-4 text-[16px]" style={{ background: 'var(--surface)' }} />
-        <button type="button" disabled={!dirty} onClick={() => void onRename(name.trim())} className="h-12 rounded-full px-4 text-[14px] font-semibold text-white disabled:opacity-40" style={{ background: 'var(--accent)' }}>Save</button>
+        <button type="button" disabled={!dirty} onClick={() => void onRename(name.trim()).catch(() => undefined)} className="h-12 rounded-full px-4 text-[14px] font-semibold disabled:cursor-default" style={{ background: dirty ? 'var(--accent)' : 'var(--chip)', color: dirty ? '#fff' : 'var(--faint)' }}>Save</button>
       </div>
       <p className="mt-2 px-1 text-[13px] leading-relaxed" style={{ color: 'var(--muted)' }}>
         You can change this name. People you have talked to see “{me?.name || 'Your name'} is now …” and the chat stays on this phone. The face stays too. Someone else can pick the same words. They cannot become this phone.

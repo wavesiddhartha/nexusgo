@@ -1,27 +1,39 @@
 import type { Metadata, Viewport } from 'next';
-import { DM_Sans, DM_Mono, Outfit } from 'next/font/google';
-import { Toaster }                 from 'sonner';
+import localFont from 'next/font/local';
+import { Toaster } from 'sonner';
 import './globals.css';
 
-const dmSans = DM_Sans({
-  subsets:  ['latin'],
+// Vendored SIL OFL files in src/fonts. next/font/google fetches Google at build time
+// and the CSS it returns is not stable across machines (Node 26 on macOS failed with
+// "Cannot read properties of null (reading '1')" in the Google font loader).
+const dmSans = localFont({
+  src: [
+    { path: '../fonts/DMSans-400.woff2', weight: '400', style: 'normal' },
+    { path: '../fonts/DMSans-500.woff2', weight: '500', style: 'normal' },
+    { path: '../fonts/DMSans-600.woff2', weight: '600', style: 'normal' },
+    { path: '../fonts/DMSans-700.woff2', weight: '700', style: 'normal' },
+  ],
   variable: '--font-sans',
-  weight:   ['400', '500', '600', '700'],
-  display:  'swap',
+  display: 'swap',
 });
 
-const outfit = Outfit({
-  subsets:  ['latin'],
+const outfit = localFont({
+  src: [
+    { path: '../fonts/Outfit-300.woff2', weight: '300', style: 'normal' },
+    { path: '../fonts/Outfit-400.woff2', weight: '400', style: 'normal' },
+    { path: '../fonts/Outfit-500.woff2', weight: '500', style: 'normal' },
+  ],
   variable: '--font-display',
-  weight:   ['300', '400', '500'],
-  display:  'swap',
+  display: 'swap',
 });
 
-const dmMono = DM_Mono({
-  subsets:  ['latin'],
+const dmMono = localFont({
+  src: [
+    { path: '../fonts/DMMono-300.ttf', weight: '300', style: 'normal' },
+    { path: '../fonts/DMMono-400.ttf', weight: '400', style: 'normal' },
+  ],
   variable: '--font-mono',
-  weight:   ['300', '400'],
-  display:  'swap',
+  display: 'swap',
 });
 
 export const metadata: Metadata = {

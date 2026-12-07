@@ -36,6 +36,8 @@ That writes `nexus-upload.jks` and `keystore.properties`. Both are gitignored. K
 
 The Android project compiles as Java 21. Install JDK 21 or newer before Gradle. JDK 17 stops with `invalid source release: 21`. Check with `java -version`.
 
+`pnpm build:android` does not download fonts. Outfit, DM Sans, and DM Mono are the SIL Open Font License files in `apps/web/src/fonts`, loaded with `next/font/local`.
+
 ## Build the bundle
 
 ```bash

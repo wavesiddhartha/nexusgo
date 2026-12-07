@@ -132,3 +132,15 @@ Siddhartha pointed out that Zara's serif reads like Times New Roman, and that th
 
 ## Revision, 9:38 PM NPT: Didone headings back
 Siddhartha asked for a Zara-like display face for headings: Zara's wordmark and editorial titles are a high-contrast Didone. The wordmark, screen titles, sheet titles and the chat-header name use **Bodoni Moda** again, now at weight 500–600 with optical sizing so the hairlines don't disappear. Tinos stays for body and list text, and Inter for small UI text.
+
+## Revision, 10:08 PM NPT: ChatGPT typography and round shapes
+- Feedback: the square bubbles and buttons felt harsh ("kashi"), and the Bodoni headings didn't land. Siddhartha wants round, comfortable shapes and ChatGPT's typography.
+- ChatGPT's chat UI uses the platform sans (`ui-sans-serif, -apple-system, system-ui…`), with no web font, at weights 400/500/600:
+  - body 16/24;
+  - buttons 14/600;
+  - secondary 14/20;
+  - captions 12/16;
+  - prompt title 24/28;
+  - page titles at weight 600.
+- OpenAI Sans (formerly Söhne) appears only on openai.com and is proprietary. Inter is the closest open match.
+- Sources: getappdesign.md/designs/chatgpt, ds.dotui.org/systems/chatgpt, font-inspector.com/fonts-used-by/chatgpt, shadcn.io/design/openai (all retrieved Dec 7, 2026).

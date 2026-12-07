@@ -7,7 +7,7 @@ import { Tapback, REACTIONS } from '@/components/lan/Tapback';
 import { reactionKey } from '@/components/lan/reactions';
 import { IntroSheet } from '@/components/lan/IntroSheet';
 import { InAppLegal } from '@/components/lan/InAppLegal';
-import { Avatar } from '@/components/lan/Avatar';
+import { Avatar, AVATAR_COLORS, AVATAR_COLOR_KEYS, AVATAR_EMOJI, avatarKey, initialsOf, parseAvatar, type AvatarPick } from '@/components/lan/Avatar';
 import { CoachMark, useTip } from '@/components/lan/Coach';
 import { Icon, type IconName } from '@/components/lan/Icon';
 import { AstryxRoot, Sheet, SheetAction, SheetGroup } from '@/components/lan/Sheet';
@@ -27,8 +27,8 @@ const LEGAL: Record<LegalKind, { title: string; sections: LegalSection[] }> = {
 const SOUND_LABELS: Record<string, string> = { default: 'Phone default', pebble: 'Pebble', bloom: 'Bloom', chirp: 'Chirp', marimba: 'Marimba', bubble: 'Bubble' };
 /** Alerts can be sent once per 30 s per person; the engine enforces the same window. */
 const NUDGE_MS = 30_000;
-/** Bodoni Moda, the wordmark face: titles in sheets and screens. */
-const SERIF = { fontFamily: 'var(--font-didone), serif', fontWeight: 600, fontOpticalSizing: 'auto', letterSpacing: '-0.01em', color: '#000', textTransform: 'uppercase', lineHeight: 1.1 } as const;
+/** Sheet and dialog titles: Inter 600, tight, sentence case (ChatGPT scale). */
+const SERIF = { fontFamily: 'var(--font-sans), system-ui, sans-serif', fontWeight: 600, letterSpacing: '-0.02em', color: 'var(--ink)', textTransform: 'none', lineHeight: 1.1 } as const;
 /** Bubbles from the same person within this window sit together with tight spacing. */
 const GROUP_MS = 3 * 60_000;
 
@@ -230,6 +230,10 @@ function LanAppInner() {
               catch (err) { toast.error(err instanceof Error ? err.message : 'Could not rename'); }
             }}
             onOpen={setLegal}
+            onAvatar={async key => {
+              try { await lan.sendAvatar(key); toast('Avatar saved'); }
+              catch { toast.error('Could not save avatar'); }
+            }}
             settings={settings}
             onSound={sound => void chooseSound(sound)}
             onPreviewSound={sound => void lan.previewSound(sound).catch(() => undefined)}
@@ -281,8 +285,8 @@ function LargeTitle({ title, trailing }: { title: string; trailing?: React.React
   return (
     <div className="flex items-end justify-between gap-3 px-5" style={{ paddingTop: 'calc(var(--safe-top) + 24px)' }}>
       {title === 'NexusGo'
-        ? <h1 className="nx-wordmark text-[36px]" style={{ color: 'var(--ink)' }}>NexusGo</h1>
-        : <h1 className="nx-serif text-[36px]" style={{ color: 'var(--ink)' }}>{title}</h1>}
+        ? <h1 className="nx-wordmark text-[28px]" style={{ color: 'var(--ink)' }}>NexusGo</h1>
+        : <h1 className="nx-serif text-[28px]" style={{ color: 'var(--ink)' }}>{title}</h1>}
       {trailing}
     </div>
   );
@@ -298,10 +302,10 @@ function RoundButton({ icon, label, onClick, active }: { icon: IconName; label: 
 
 function SearchField({ value, onChange, label, autoFocus, placeholder = 'Search' }: { value: string; onChange: (v: string) => void; label: string; autoFocus?: boolean; placeholder?: string }) {
   return (
-    <label className="flex h-11 items-center gap-2.5 border-b transition-colors duration-150 focus-within:border-[var(--ink)]" style={{ borderColor: 'var(--line)' }}>
-      <Icon name="search" size={18} style={{ color: 'var(--ink)' }} />
+    <label className="flex h-11 items-center gap-2.5 rounded-full pl-4 pr-1" style={{ background: 'var(--fill)' }}>
+      <Icon name="search" size={18} style={{ color: 'var(--ink-faint)' }} />
       <input value={value} autoFocus={autoFocus} onChange={event => onChange(event.target.value)} placeholder={placeholder} aria-label={label} enterKeyHint="search"
-        className="nx-hand-ph h-full min-w-0 flex-1 bg-transparent text-[16px]" />
+        className="nx-hand-ph h-full min-w-0 flex-1 bg-transparent text-[16px] outline-none" />
       {value && <button type="button" aria-label="Clear search" onClick={() => onChange('')} className="nexus-pop flex h-10 w-10 items-center justify-center" style={{ color: 'var(--ink)' }}><Icon name="close" size={18} /></button>}
     </label>
   );
@@ -361,7 +365,7 @@ function ChatList({
         <TextTabs label="Show" value={filter} onChange={value => setFilter(value as 'all' | 'unread')}
           items={[{ value: 'all', label: 'All' }, { value: 'unread', label: unreadTotal ? `Unread ${unreadTotal}` : 'Unread' }]} />
         {askPerm && (
-          <div className="nexus-rise mt-2 flex items-center gap-3 border px-4 py-3" style={{ borderColor: 'var(--ink)' }}>
+          <div className="nexus-rise mt-2 flex items-center gap-3 rounded-[20px] px-4 py-3" style={{ background: 'var(--fill)' }}>
             <span className="flex-1 text-[16px] font-normal leading-snug">{needLan ? 'Allow Nearby devices so NexusGo can find people on this Wi‑Fi.' : 'Allow notifications so you know when someone writes.'}</span>
             <button type="button" onClick={onAllow} className="nx-btn nx-btn-primary nx-btn-sm shrink-0">Allow</button>
           </div>
@@ -376,8 +380,8 @@ function ChatList({
               <button key={peer.id} type="button" role="listitem" {...press(peer)} onClick={() => press.clicked() && onOpen(peer.id)}
                 className="nexus-press flex w-1/3 min-w-0 flex-col items-center gap-1.5 px-1" aria-label={`${peer.name}, pinned${unread ? `, ${unread} unread` : ''}`}>
                 <span className="relative">
-                  <Avatar seed={peer.id} name={peer.name} size={72} online={isOnline(peer)} />
-                  {unread > 0 && <span className="absolute -right-1 top-0 flex h-5 min-w-5 items-center justify-center px-1 text-[12px] font-medium tabular-nums" style={{ background: 'var(--ink)', color: '#fff' }}>{unread > 99 ? '99+' : unread}</span>}
+                  <Avatar seed={peer.id} name={peer.name} choice={peer.avatar} size={72} online={isOnline(peer)} />
+                  {unread > 0 && <span className="absolute -right-1 top-0 flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[12px] font-medium tabular-nums" style={{ background: 'var(--badge)', color: '#fff' }}>{unread > 99 ? '99+' : unread}</span>}
                 </span>
                 <span className="nx-name max-w-full truncate text-[12px] leading-none">{peer.name}</span>
                 <span className="nx-micro h-3 leading-none" style={{ color: 'var(--ink-faint)' }}>{typingNow ? 'Typing…' : ''}</span>
@@ -390,8 +394,8 @@ function ChatList({
         {pinMenu && (
           <>
             <div className="flex flex-col items-center pb-1 pt-1">
-              <Avatar seed={pinMenu.id} name={pinMenu.name} size={64} />
-              <p className="mt-3 text-[28px]" style={SERIF}>{pinMenu.name}</p>
+              <Avatar seed={pinMenu.id} name={pinMenu.name} choice={pinMenu.avatar} size={64} />
+              <p className="mt-3 text-[20px]" style={SERIF}>{pinMenu.name}</p>
             </div>
             <SheetGroup>
               <SheetAction icon="pin" label={pins.includes(pinMenu.id) ? 'Unpin' : 'Pin to top'} onClick={() => { togglePin(pinMenu.id); setPinMenu(null); }} />
@@ -406,13 +410,13 @@ function ChatList({
       <div className={`mt-2 mb-4 ${rows.length && peers.length ? 'border-t' : ''}`} style={{ borderColor: 'var(--line)' }}>
         {peers.length === 0 ? (
           <div className="nexus-rise px-5 pb-8 pt-[12vh]">
-            <p className="nx-serif text-[28px]">No one here yet</p>
-            <p className="mt-3 max-w-[300px] text-[16px] font-normal leading-relaxed" style={{ color: 'var(--ink-soft)' }}>Open NexusGo on another phone on this Wi‑Fi. They appear here. No sign-up, no numbers.</p>
+            <p className="nx-serif text-[20px]">No one here yet</p>
+            <p className="mt-3 max-w-[300px] text-[14px] leading-relaxed" style={{ color: 'var(--ink-soft)' }}>Open NexusGo on another phone on this Wi‑Fi. They appear here. No sign-up, no numbers.</p>
           </div>
         ) : rows.length === 0 ? (
           <div className="nexus-rise px-5 pt-12">
             <p className="nx-label">{filter === 'unread' ? 'Nothing unread' : `No results for “${query.trim()}”`}</p>
-            <p className="mt-2 text-[16px] font-normal" style={{ color: 'var(--ink-faint)' }}>{filter === 'unread' ? 'You are up to date.' : 'Try a name or another word.'}</p>
+            <p className="mt-2 text-[14px]" style={{ color: 'var(--ink-faint)' }}>{filter === 'unread' ? 'You are up to date.' : 'Try a name or another word.'}</p>
           </div>
         ) : rows.map((peer, index) => {
           const last = lastOf(messages[peer.id]);
@@ -423,18 +427,18 @@ function ChatList({
           const hit = q && !peer.name.toLowerCase().includes(q) ? matchOf(messages[peer.id], q) : undefined;
           return (
             <button key={peer.id} type="button" {...press(peer)} onClick={() => press.clicked() && onOpen(peer.id)} className="flex w-full items-center gap-4 px-5 text-left active:bg-[var(--fill)]">
-              <Avatar seed={peer.id} name={peer.name} size={48} online={online} />
+              <Avatar seed={peer.id} name={peer.name} choice={peer.avatar} size={48} online={online} />
               <span className="min-w-0 flex-1 py-4">
                 <span className="flex items-baseline justify-between gap-3">
                   <span className="nx-name truncate leading-tight">{peer.name}</span>
-                  <span className="nx-micro shrink-0" style={{ color: unread ? 'var(--ink)' : 'var(--ink-faint)' }}>{last ? when(last.ts, now) : ''}</span>
+                  <span className="nx-micro shrink-0" style={{ color: unread ? 'var(--badge)' : 'var(--ink-faint)' }}>{last ? when(last.ts, now) : ''}</span>
                 </span>
                 <span className="mt-1 flex items-center justify-between gap-3">
                   <span className="flex min-w-0 items-center gap-1 text-[16px] font-normal" style={{ color: typingNow ? 'var(--ink)' : 'var(--ink-soft)' }}>
                     {!typingNow && last?.mine && <Ticks state={last.receipt || 'sent'} compact />}
                     <span className="truncate">{typingNow ? <span className="nx-micro" style={{ color: 'var(--ink-faint)' }}>Typing…</span> : hit ? <Highlight text={hit.text || hit.file?.name || ''} query={query.trim()} /> : previewOf(last, online, peer)}</span>
                   </span>
-                  {unread > 0 && <span className="flex h-5 min-w-5 shrink-0 items-center justify-center px-1 text-[12px] font-medium tabular-nums" style={{ background: 'var(--ink)', color: '#ffffff' }}>{unread > 99 ? '99+' : unread}</span>}
+                  {unread > 0 && <span className="flex h-5 min-w-5 shrink-0 items-center justify-center rounded-full px-1.5 text-[12px] font-medium tabular-nums" style={{ background: 'var(--badge)', color: '#ffffff' }}>{unread > 99 ? '99+' : unread}</span>}
                 </span>
               </span>
             </button>
@@ -480,7 +484,7 @@ function ReactArt() {
       </div>
       <span className="relative self-start border px-3.5 py-2.5 text-[16px]" style={{ borderColor: 'var(--bubble-line)' }}>
         Dinner is ready.
-        <span className="absolute -bottom-3 right-2 flex h-6 min-w-6 items-center justify-center bg-white px-1 text-[13px]">❤️</span>
+        <span className="absolute -bottom-3 right-2 flex h-6 min-w-6 items-center justify-center rounded-full bg-white px-1 text-[13px]" style={{ border: '1px solid var(--line)' }}>❤️</span>
       </span>
     </div>
   );
@@ -489,12 +493,12 @@ function ReactArt() {
 function PinArt({ peers }: { peers: LanPeer[] }) {
   const people = peers.slice(0, 3);
   const faces = people.length ? people.map(peer => ({ key: peer.id, seed: peer.id, choice: peer.avatar, name: peer.name }))
-    : [{ key: 'a', seed: 'a', choice: 'c0.peach', name: 'Mochi' }, { key: 'b', seed: 'b', choice: 'c2.lilac', name: 'Neko' }, { key: 'c', seed: 'c', choice: 'c11.mint', name: 'Kaeru' }];
+    : [{ key: 'a', seed: 'a', choice: 'e8.peach', name: 'Mochi' }, { key: 'b', seed: 'b', choice: 'e11.lilac', name: 'Neko' }, { key: 'c', seed: 'c', choice: 'e13.mint', name: 'Kaeru' }];
   return (
     <div className="flex items-end justify-center gap-5">
       {faces.map((face, index) => (
         <div key={face.key} className="flex flex-col items-center gap-1.5" style={{ transform: index === 1 ? 'translateY(-6px)' : undefined }}>
-          <Avatar seed={face.seed} name={face.name} size={index === 1 ? 72 : 60} />
+          <Avatar seed={face.seed} name={face.name} choice={face.choice} size={index === 1 ? 72 : 60} />
           <span className="nx-name text-[12px]">{face.name}</span>
         </div>
       ))}
@@ -506,7 +510,7 @@ function WifiPill({ ready, count }: { ready: boolean; count: number }) {
   const label = !ready ? 'Searching…' : count === 0 ? 'Only you' : `${count} online`;
   return (
     <span className="nx-micro mb-1.5 flex shrink-0 items-center gap-1.5" style={{ color: count ? 'var(--ink)' : 'var(--ink-faint)' }} aria-label={`Connected phones: ${count}`}>
-      <span className={`h-1.5 w-1.5 rounded-full ${!ready ? 'nexus-dot' : ''}`} style={{ background: count ? 'var(--ink)' : 'var(--ink-faint)' }} />
+      <span className={`h-1.5 w-1.5 rounded-full ${!ready ? 'nexus-dot' : ''}`} style={{ background: count ? 'var(--online)' : 'var(--ink-faint)' }} />
       {label}
     </span>
   );
@@ -678,10 +682,11 @@ function ChatView({
         <button type="button" aria-label="Back" onClick={onBack} className="nexus-press flex h-11 w-11 items-center justify-center" style={{ color: 'var(--ink)' }}>
           <Icon name="chevron-back" size={24} />
         </button>
-        <button type="button" aria-label={`${peer.name}, contact info`} onClick={() => setPeerMenu('menu')} className="nexus-press mx-auto flex min-w-0 max-w-full flex-col items-center px-2 py-1">
-          <span className="nx-head-name max-w-full truncate">{peer.name}</span>
-          <span className="nx-micro mt-1.5 flex items-center gap-1 truncate leading-none" style={{ color: typing || linked ? 'var(--ink)' : 'var(--ink-faint)' }} aria-live="polite">
-            {linked && !typing && <span className="h-1.5 w-1.5 rounded-full" style={{ background: 'var(--ink)' }} />}{status}
+        <button type="button" aria-label={`${peer.name}, contact info`} onClick={() => setPeerMenu('menu')} className="nexus-press mx-auto flex min-w-0 max-w-full flex-col items-center px-2 py-0.5">
+          <Avatar seed={peer.id} name={peer.name} choice={peer.avatar} size={36} />
+          <span className="nx-head-name mt-1 max-w-full truncate">{peer.name}</span>
+          <span className="nx-micro mt-1 flex items-center gap-1 truncate leading-none" style={{ color: typing || linked ? 'var(--ink)' : 'var(--ink-faint)' }} aria-live="polite">
+            {linked && !typing && <span className="h-1.5 w-1.5 rounded-full" style={{ background: 'var(--online)' }} />}{status}
           </span>
         </button>
         <div className="flex items-center justify-self-end">
@@ -702,10 +707,10 @@ function ChatView({
       )}
       <Sheet open={peerMenu === 'menu'} onClose={() => setPeerMenu(null)} label={`${peer.name} options`}>
         <div className="flex items-center gap-4 pb-1 pt-2">
-          <Avatar seed={peer.id} name={peer.name} size={64} online={online} />
+          <Avatar seed={peer.id} name={peer.name} choice={peer.avatar} size={64} online={online} />
           <div className="min-w-0">
-            <p className="truncate text-[28px]" style={SERIF}>{peer.name}</p>
-            {peer.about && <p className="mt-1 truncate text-[16px] font-normal" style={{ color: 'var(--ink-soft)' }}>{peer.about}</p>}
+            <p className="truncate text-[20px]" style={SERIF}>{peer.name}</p>
+            {peer.about && <p className="mt-1 truncate text-[14px]" style={{ color: 'var(--ink-soft)' }}>{peer.about}</p>}
             <p className="nx-micro mt-1.5" style={{ color: linked ? 'var(--ink)' : 'var(--ink-faint)' }}>{status}</p>
           </div>
         </div>
@@ -714,16 +719,16 @@ function ChatView({
           <SheetAction icon="search" label="Search in chat" onClick={() => { setPeerMenu(null); setSearching(true); }} />
           <ToggleRow icon="notifications" label={`Alerts from ${peer.name}`} on={peerAlerts} onChange={onPeerAlerts} flush />
           <SheetAction icon="ban" label={`Block ${peer.name}`} danger onClick={() => setPeerMenu('confirm')} />
-          <SheetAction icon="flag" label={`Report ${peer.name}`} last onClick={() => { setPeerMenu(null); window.location.href = reportHref; }} />
+          <SheetAction icon="flag" label={`Report ${peer.name}`} danger last onClick={() => { setPeerMenu(null); window.location.href = reportHref; }} />
         </SheetGroup>
       </Sheet>
       <Sheet open={peerMenu === 'confirm'} onClose={() => setPeerMenu(null)} label={`Block ${peer.name}`}>
-        <p className="pt-2 text-[28px]" style={SERIF}>Block {peer.name}</p>
-        <p className="pb-1 pt-3 text-[16px] font-normal leading-relaxed" style={{ color: 'var(--ink-soft)' }}>{peer.name} will be hidden and their messages dropped on this phone. They are not told.</p>
-        <SheetGroup>
-          <SheetAction icon="ban" label="Block" danger onClick={() => { setPeerMenu(null); onBlock(); }} />
-          <SheetAction icon="close" label="Cancel" last onClick={() => setPeerMenu(null)} />
-        </SheetGroup>
+        <p className="pt-2 text-[20px]" style={SERIF}>Block {peer.name}</p>
+        <p className="pb-1 pt-3 text-[14px] leading-relaxed" style={{ color: 'var(--ink-soft)' }}>{peer.name} will be hidden and their messages dropped on this phone. They are not told.</p>
+        <div className="mt-5 grid gap-2">
+          <button type="button" onClick={() => { setPeerMenu(null); onBlock(); }} className="nx-btn nx-btn-danger w-full">Block</button>
+          <button type="button" onClick={() => setPeerMenu(null)} className="nx-btn nx-btn-secondary w-full">Cancel</button>
+        </div>
       </Sheet>
       <Sheet open={attach} onClose={() => setAttach(false)} label="Send">
         <SheetGroup>
@@ -747,11 +752,15 @@ function ChatView({
           const isImage = !!msg.file && msg.file.mime.startsWith('image/') && !!(msg.file.thumb || msg.file.href);
           const isMedia = !!msg.file;
           const jumbo = !msg.file && isEmojiOnly(msg.text || '');
-          // Mine: black with white text. Theirs: white with a hairline. Square corners.
+          // Mine: black with white text. Theirs: soft grey, no line. Round, tighter where bubbles join.
           const solid = msg.mine && !isMedia;
           const bg = jumbo ? 'transparent' : solid ? 'var(--mine)' : 'var(--theirs)';
           const ink = solid ? 'var(--mine-ink)' : 'var(--ink)';
-          const edge = jumbo || isImage || solid ? 'none' : '1px solid var(--bubble-line)';
+          const edge = 'none';
+          const R = 20, r = 6;
+          const radius = msg.mine
+            ? `${R}px ${joinsPrev ? r : R}px ${joinsNext ? r : R}px ${R}px`
+            : `${joinsPrev ? r : R}px ${R}px ${R}px ${joinsNext ? r : R}px`;
           const showMeta = tail || msg.receipt === 'failed' || msg.receipt === 'queued';
           const reactions = msg.reactions?.length ? groupReactions(msg.reactions) : [];
           return (
@@ -776,13 +785,13 @@ function ChatView({
                     onPointerUp={() => window.clearTimeout(hold.current)}
                     onPointerCancel={() => window.clearTimeout(hold.current)}
                     onClick={() => tapBubble(msg)}
-                    className={`relative block select-none text-left leading-[1.4] transition-opacity duration-150 active:opacity-70 ${isImage ? 'overflow-hidden p-0' : jumbo ? 'px-0.5 py-0 text-[44px] leading-[1.15]' : 'px-3.5 py-2.5 text-[16px]'}`}
-                    style={{ background: isImage ? 'transparent' : bg, color: ink, border: edge }}
+                    className={`relative block select-none overflow-hidden text-left leading-[1.45] transition-opacity duration-150 active:opacity-70 ${isImage ? 'p-0' : jumbo ? 'overflow-visible px-0.5 py-0 text-[44px] leading-[1.15]' : 'px-4 py-2.5 text-[16px]'}`}
+                    style={{ background: isImage ? 'transparent' : bg, color: ink, border: edge, borderRadius: jumbo ? 0 : radius }}
                   >
                     {msg.reply && (
                       <span role="link" tabIndex={0} onClick={event => { event.stopPropagation(); jumpTo(msg.reply!.id); }}
                         className="mb-1.5 block max-w-[260px] py-0.5 pl-2.5 text-[16px] font-normal leading-snug"
-                        style={{ borderLeft: `1px solid ${solid ? 'rgba(255,255,255,0.88)' : 'var(--ink)'}` }}>
+                        style={{ borderLeft: `2px solid ${solid ? 'rgba(255,255,255,0.88)' : 'var(--ink)'}`, borderRadius: 2 }}>
                         <span className="nx-micro block" style={{ color: solid ? '#ffffff' : 'var(--ink)' }}>{msg.reply.from === myId ? 'You' : peer.name}</span>
                         <span className="line-clamp-2 block" style={{ opacity: 0.8 }}>{msg.reply.text}</span>
                       </span>
@@ -796,8 +805,8 @@ function ChatView({
                   
                   {reactions.length > 0 && (
                     <button type="button" onClick={() => setMenu(msg)} aria-label={`Reactions: ${reactions.map(item => item.emoji).join(' ')}`}
-                      className={`nexus-pop absolute -bottom-3.5 flex h-[26px] min-w-[26px] items-center justify-center gap-0.5 px-1 text-[14px] leading-none after:absolute after:-inset-2 after:content-[''] ${msg.mine ? 'left-2' : 'right-2'}`}
-                      style={{ background: 'var(--surface)', borderColor: 'var(--bubble-line)' }}>
+                      className={`nexus-pop absolute -bottom-3.5 flex h-[26px] min-w-[26px] items-center justify-center gap-0.5 rounded-full px-1.5 text-[14px] leading-none after:absolute after:-inset-2 after:content-[''] ${msg.mine ? 'left-2' : 'right-2'}`}
+                      style={{ background: 'var(--surface)', boxShadow: '0 0 0 2px var(--surface)', border: '1px solid var(--line)' }}>
                       {reactions.slice(0, 3).map(item => <span key={item.emoji}>{item.emoji}</span>)}
                       {msg.reactions!.length > 1 && <span className="nx-micro pl-0.5" style={{ color: 'var(--ink)' }}>{msg.reactions!.length}</span>}
                     </button>
@@ -819,19 +828,19 @@ function ChatView({
         {q && shown.length === 0 && <p className="nx-label pt-16 text-center" style={{ color: 'var(--faint)' }}>No results for “{query.trim()}”</p>}
         {!q && shown.length === 0 && transfers.length === 0 && !typing && (
           <div className="nexus-rise flex flex-col items-center px-8 pt-[16vh] text-center">
-            <Avatar seed={peer.id} name={peer.name} size={72} />
-            <p className="mt-5 text-[28px]" style={SERIF}>{peer.name}</p>
-            <p className="mt-3 max-w-[280px] text-[16px] font-normal leading-relaxed" style={{ color: 'var(--ink-soft)' }}>Messages go straight across your Wi‑Fi. Nothing is stored online.</p>
+            <Avatar seed={peer.id} name={peer.name} choice={peer.avatar} size={72} />
+            <p className="mt-5 text-[20px]" style={SERIF}>{peer.name}</p>
+            <p className="mt-3 max-w-[280px] text-[14px] leading-relaxed" style={{ color: 'var(--ink-soft)' }}>Messages go straight across your Wi‑Fi. Nothing is stored online.</p>
             <button type="button" onClick={() => onSend('Hello')} className="nx-btn nx-btn-ghost nx-btn-sm mt-3">Say hello</button>
           </div>
         )}
       </div>
       {!atBottom && (
         <button type="button" aria-label="Scroll to newest" onClick={() => toBottom(true)}
-          className="nexus-pop fixed right-4 z-20 flex h-10 w-10 items-center justify-center border"
-          style={{ bottom: 'calc(var(--safe-bottom) + 80px)', background: 'var(--surface)', color: 'var(--ink)', borderColor: 'var(--ink)' }}>
+          className="nexus-pop fixed right-5 z-20 flex h-10 w-10 items-center justify-center rounded-full"
+          style={{ bottom: 'calc(var(--safe-bottom) + 80px)', background: 'var(--fill)', color: 'var(--ink)' }}>
           <Icon name="chevron-down" size={20} />
-          {unseen > 0 && <span className="absolute -top-2 -right-2 flex h-5 min-w-5 items-center justify-center px-1 text-[12px] font-medium" style={{ background: 'var(--ink)', color: '#fff' }}>{unseen}</span>}
+          {unseen > 0 && <span className="absolute -top-2 -right-2 flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[12px] font-medium" style={{ background: 'var(--badge)', color: '#fff' }}>{unseen}</span>}
         </button>
       )}
       <CoachMark open={reactTip.show && !menu && !peerMenu && !attach} onDone={reactTip.done} title="Hold to react"
@@ -874,7 +883,7 @@ function ChatView({
         <div className="nexus-rise flex items-center gap-2 border-t pl-5 pr-2 py-2" style={{ borderColor: 'var(--line)', background: 'var(--surface)' }}>
           <div className="min-w-0 flex-1 border-l pl-2.5" style={{ borderColor: 'var(--ink)' }}>
             <p className="nx-micro">Replying to {replyTo.mine ? 'yourself' : peer.name}</p>
-            <p className="mt-0.5 truncate text-[16px] font-normal" style={{ color: 'var(--ink-soft)' }}>{snippetOf(replyTo)}</p>
+            <p className="mt-0.5 truncate text-[14px]" style={{ color: 'var(--ink-soft)' }}>{snippetOf(replyTo)}</p>
           </div>
           <button type="button" aria-label="Cancel reply" onClick={() => setReplyTo(null)} className="nexus-press flex h-11 w-11 items-center justify-center" style={{ color: 'var(--ink)' }}><Icon name="close" size={20} /></button>
         </div>
@@ -885,7 +894,7 @@ function ChatView({
         {recording ? (
           <>
             <button type="button" aria-label="Discard voice note" onClick={() => { discard.current = true; rec.current?.stop(); }} className="nexus-press flex h-11 w-11 shrink-0 items-center justify-center" style={{ color: 'var(--ink)' }}><Icon name="trash" size={22} /></button>
-            <div className="flex h-11 flex-1 items-center gap-2 border px-3 text-[16px]" style={{ borderColor: 'var(--ink)' }}>
+            <div className="flex h-11 flex-1 items-center gap-2 rounded-full px-4 text-[16px]" style={{ background: 'var(--fill)' }}>
               <span className="nexus-dot h-2 w-2 rounded-full" style={{ background: 'var(--ink)' }} />
               <span className="tabular-nums font-normal">{formatVoice(elapsed)}</span>
               <span className="nx-micro ml-auto" style={{ color: 'var(--faint)' }}>Recording</span>
@@ -896,9 +905,9 @@ function ChatView({
           <>
             <button type="button" aria-label="Attach a file" onClick={() => setAttach(true)} className="nexus-press flex h-11 w-11 shrink-0 items-center justify-center" style={{ color: 'var(--ink)' }}><Icon name="add" size={24} /></button>
             <input ref={inputRef} value={text} onChange={event => changeText(event.target.value)} placeholder="Message" aria-label="Message" enterKeyHint="send"
-              className="nx-hand-ph h-11 min-w-0 flex-1 border-b bg-transparent px-1 text-[16px] outline-none transition-colors duration-200 focus:border-[var(--ink)]" style={{ borderColor: 'var(--bubble-line)' }} />
+              className="nx-hand-ph h-11 min-w-0 flex-1 rounded-full px-4 text-[16px] outline-none" style={{ background: 'var(--fill)' }} />
             {hasText
-              ? <button type="submit" aria-label="Send" className="nx-link nexus-pop h-11 shrink-0 px-2" style={{ color: 'var(--ink)' }}>Send</button>
+              ? <button type="submit" aria-label="Send" className="nexus-pop flex h-11 w-11 shrink-0 items-center justify-center rounded-full" style={{ background: 'var(--ink)', color: '#fff' }}><Icon name="arrow-up" size={22} /></button>
               : <button type="button" aria-label="Record a voice note" onClick={() => void startVoice()} className="nexus-press flex h-11 w-11 shrink-0 items-center justify-center" style={{ color: 'var(--ink)' }}><Icon name="mic" size={22} /></button>}
           </>
         )}
@@ -966,9 +975,9 @@ function FilesView({
       {kind !== 'docs' && media.length > 0 && (
         <>
           {kind === 'all' && <div className="h-6" />}
-          <div className="grid grid-cols-3 gap-[2px] px-5">
+          <div className="grid grid-cols-3 gap-2 px-5">
             {media.map(item => (
-              <button key={item.id} type="button" onClick={() => open(item)} className="relative aspect-[4/5] overflow-hidden active:opacity-80" style={{ background: 'var(--fill)' }}>
+              <button key={item.id} type="button" onClick={() => open(item)} className="relative aspect-square overflow-hidden rounded-[14px] active:opacity-80" style={{ background: 'var(--fill)' }}>
                 <img src={imageSrc(item.file!)} alt={item.file!.name} className="h-full w-full object-cover" />
               </button>
             ))}
@@ -998,13 +1007,13 @@ function FilesView({
       {all.length > 0 && ((kind === 'media' && media.length === 0) || (kind === 'docs' && docs.length === 0)) && (
         <div className="px-5 pt-8">
           <p className="nx-label">{kind === 'media' ? 'No photos or videos yet' : 'No documents yet'}</p>
-          <p className="mt-2 text-[16px]" style={{ color: 'var(--ink-faint)' }}>{kind === 'media' ? 'Photos and videos you share appear here.' : 'Files and voice notes you share appear here.'}</p>
+          <p className="mt-2 text-[14px]" style={{ color: 'var(--ink-faint)' }}>{kind === 'media' ? 'Photos and videos you share appear here.' : 'Files and voice notes you share appear here.'}</p>
         </div>
       )}
       {all.length === 0 && transfers.length === 0 && (
         <div className="nexus-rise px-5 pb-8 pt-[12vh]">
-          <p className="nx-serif text-[28px]">Nothing here yet</p>
-          <p className="mt-3 max-w-[300px] text-[16px] font-normal leading-relaxed" style={{ color: 'var(--ink-soft)' }}>Photos, voice notes and files you share appear here. Open a chat and tap + to send one.</p>
+          <p className="nx-serif text-[20px]">Nothing here yet</p>
+          <p className="mt-3 max-w-[300px] text-[14px] leading-relaxed" style={{ color: 'var(--ink-soft)' }}>Photos, voice notes and files you share appear here. Open a chat and tap + to send one.</p>
         </div>
       )}
       <div className="h-6" />
@@ -1022,7 +1031,7 @@ function TransferCard({ transfer, now, onCancel, wide }: { transfer: LanTransfer
   const speed = transfer.sent / seconds;
   const left = speed > 0 && transfer.size > transfer.sent ? (transfer.size - transfer.sent) / speed : 0;
   return (
-    <div className={`${wide ? 'w-full' : 'w-[78%]'} border p-3`} style={{ background: 'var(--surface)', borderColor: 'var(--bubble-line)' }} role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100} aria-label={`${transfer.mine ? 'Sending' : 'Receiving'} ${transfer.name}`}>
+    <div className={`${wide ? 'w-full' : 'w-[78%]'} rounded-[20px] p-3`} style={{ background: 'var(--fill)' }} role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100} aria-label={`${transfer.mine ? 'Sending' : 'Receiving'} ${transfer.name}`}>
       <div className="flex items-center gap-3">
         <span className="relative flex h-11 w-11 shrink-0 items-center justify-center">
           <svg viewBox="0 0 44 44" className="absolute inset-0" aria-hidden>
@@ -1044,8 +1053,9 @@ function TransferCard({ transfer, now, onCancel, wide }: { transfer: LanTransfer
 /* ── You ────────────────────────────────────────────────────────────────── */
 
 function ProfileView({
-  me, onRename, onOpen, onErase, settings, onSound, onPreviewSound, onAlerts,
+  me, onRename, onOpen, onErase, settings, onSound, onPreviewSound, onAlerts, onAvatar,
 }: {
+  onAvatar: (key: string) => Promise<void>;
   settings: LanSettings | null;
   onSound: (sound: string) => void;
   onPreviewSound: (sound: string) => void;
@@ -1057,43 +1067,47 @@ function ProfileView({
 }) {
   const [name, setName] = useState(me?.name || '');
   const [confirm, setConfirm] = useState(false);
-  const [sheet, setSheet] = useState<'sound' | 'name' | null>(null);
+  const [sheet, setSheet] = useState<'sound' | 'name' | 'avatar' | null>(null);
   useEffect(() => { setName(me?.name || ''); }, [me?.name]);
   const dirty = !!name.trim() && name.trim() !== me?.name;
   return (
     <div className="flex-1 overflow-y-auto pb-10" style={{ background: 'var(--bg)' }}>
       <LargeTitle title="Profile" />
-      <button type="button" onClick={() => { setName(me?.name || ''); setSheet('name'); }} aria-label="Edit your name" className="flex w-full items-center gap-5 px-5 pt-10 text-left active:opacity-70">
-        <Avatar seed={me?.id || 'nexus'} name={me?.name} size={80} />
-        <span className="min-w-0 flex-1">
-          <span className="block truncate text-[28px]" style={SERIF}>{me?.name || '—'}</span>
-          <span className="nx-link mt-2 inline-block" style={{ color: 'var(--ink)' }}>Edit name</span>
-        </span>
-      </button>
+      <div className="flex w-full items-center gap-5 px-5 pt-10">
+        <button type="button" onClick={() => setSheet('avatar')} aria-label="Change avatar" className="nexus-press relative shrink-0">
+          <Avatar seed={me?.id || 'nexus'} name={me?.name} choice={me?.avatar} size={80} />
+          <span className="absolute -bottom-0.5 -right-0.5 flex h-7 w-7 items-center justify-center rounded-full" style={{ background: 'var(--surface)', boxShadow: '0 0 0 1px var(--line)', color: 'var(--ink)' }}><Icon name="pencil" size={14} /></span>
+        </button>
+        <button type="button" onClick={() => { setName(me?.name || ''); setSheet('name'); }} aria-label="Edit your name" className="min-w-0 flex-1 text-left active:opacity-70">
+          <span className="block truncate text-[22px]" style={SERIF}>{me?.name || '—'}</span>
+          <span className="nx-link mt-2 inline-block">Edit name</span>
+        </button>
+      </div>
       <Group label="Notifications and sound">
         <Row icon="musical-notes" tint="" label="Message sound" value={settings ? SOUND_LABELS[settings.sound] || settings.sound : 'Phone app only'} onClick={() => settings ? setSheet('sound') : toast('Sounds are set in the phone app')} />
         <ToggleRow icon="notifications" label="Allow alerts" on={settings?.alerts ?? true} onChange={onAlerts} disabled={!settings} last />
       </Group>
       <div className="px-5 pt-12">
-        <button type="button" onClick={() => setConfirm(true)} className="nx-link py-1">Delete all my data</button>
+        <button type="button" onClick={() => setConfirm(true)} className="nx-link nx-danger py-1">Delete all my data</button>
       </div>
       <div className="mt-16 flex items-center gap-6 px-5">
-        <button type="button" onClick={() => onOpen('privacy')} className="nx-link" style={{ color: 'var(--ink-soft)' }}>Privacy</button>
-        <button type="button" onClick={() => onOpen('terms')} className="nx-link" style={{ color: 'var(--ink-soft)' }}>Terms</button>
-        <button type="button" onClick={() => onOpen('data')} className="nx-link" style={{ color: 'var(--ink-soft)' }}>Data</button>
+        <button type="button" onClick={() => onOpen('privacy')} className="nx-link">Privacy</button>
+        <button type="button" onClick={() => onOpen('terms')} className="nx-link">Terms</button>
+        <button type="button" onClick={() => onOpen('data')} className="nx-link">Data</button>
       </div>
       <Sheet open={sheet === 'name'} onClose={() => setSheet(null)} label="Your name">
-        <p className="pt-2 text-[28px]" style={SERIF}>Your name</p>
+        <p className="pt-2 text-[20px]" style={SERIF}>Your name</p>
         <input value={name} maxLength={24} autoFocus onChange={event => setName(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && dirty) { void onRename(name.trim()); setSheet(null); } }} aria-label="Name"
-          className="mt-6 h-12 w-full border-b bg-transparent text-[18px] outline-none" style={{ borderColor: 'var(--ink)' }} />
+          className="mt-5 h-12 w-full rounded-full px-5 text-[17px] outline-none" style={{ background: 'var(--fill)' }} />
         <button type="button" disabled={!dirty} onClick={() => { void onRename(name.trim()); setSheet(null); }} className="nx-btn nx-btn-primary mt-8 w-full">Save</button>
       </Sheet>
+      <AvatarSheet open={sheet === 'avatar'} me={me} onClose={() => setSheet(null)} onSave={key => { setSheet(null); void onAvatar(key); }} />
       <Sheet open={sheet === 'sound'} onClose={() => setSheet(null)} label="Message sound">
-        <p className="pt-2 text-[28px]" style={SERIF}>Message sound</p>
+        <p className="pt-2 text-[20px]" style={SERIF}>Message sound</p>
         <SheetGroup>
           {(settings?.sounds || Object.keys(SOUND_LABELS)).map((sound, index, list) => (
             <button key={sound} type="button" role="radio" aria-checked={settings?.sound === sound} onClick={() => { onSound(sound); onPreviewSound(sound); }}
-              className={`nx-label flex min-h-[52px] w-full items-center gap-3 px-2 text-left active:bg-[var(--fill)] ${index < list.length - 1 ? 'border-b' : ''}`} style={{ borderColor: 'var(--line)', fontSize: 13, fontWeight: settings?.sound === sound ? 600 : 500, color: 'var(--ink)' }}>
+              className={`nx-row-label flex min-h-[52px] w-full items-center gap-3 px-0 text-left active:bg-[var(--fill)] ${index < list.length - 1 ? 'border-b' : ''}`} style={{ borderColor: 'var(--line)', fontWeight: settings?.sound === sound ? 600 : 500, color: 'var(--ink)' }}>
               <span className="flex-1">{SOUND_LABELS[sound] || sound}</span>
               {settings?.sound === sound && <Icon name="checkmark" size={20} />}
             </button>
@@ -1101,14 +1115,50 @@ function ProfileView({
         </SheetGroup>
       </Sheet>
       <Sheet open={confirm} onClose={() => setConfirm(false)} label="Delete all my data">
-        <p className="pt-2 text-[28px]" style={SERIF}>Delete all my data</p>
-        <p className="pb-1 pt-3 text-[16px] font-normal leading-relaxed" style={{ color: 'var(--ink-soft)' }}>This clears every chat, file record and block on this phone. Your name stays so people still recognise you.</p>
+        <p className="pt-2 text-[20px]" style={SERIF}>Delete all my data</p>
+        <p className="pb-1 pt-3 text-[14px] leading-relaxed" style={{ color: 'var(--ink-soft)' }}>This clears every chat, file record and block on this phone. Your name stays so people still recognise you.</p>
         <div className="mt-4 grid gap-2">
-          <button type="button" onClick={() => { setConfirm(false); onErase(); }} className="nx-btn nx-btn-primary w-full">Delete</button>
+          <button type="button" onClick={() => { setConfirm(false); onErase(); }} className="nx-btn nx-btn-danger w-full">Delete</button>
           <button type="button" onClick={() => setConfirm(false)} className="nx-btn nx-btn-secondary w-full">Cancel</button>
         </div>
       </Sheet>
     </div>
+  );
+}
+
+/** Pick an emoji (or initials) and a soft colour. Shared with nearby phones in hello. */
+function AvatarSheet({ open, me, onClose, onSave }: { open: boolean; me: { id: string; name: string; avatar?: string } | null; onClose: () => void; onSave: (key: string) => void }) {
+  const [pick, setPick] = useState<AvatarPick>(() => parseAvatar(me?.avatar) || { emoji: null, color: 'cloud' });
+  useEffect(() => { if (open) setPick(parseAvatar(me?.avatar) || { emoji: null, color: 'cloud' }); }, [open, me?.avatar]);
+  const key = avatarKey(pick);
+  const bg = AVATAR_COLORS[pick.color];
+  const cells: (number | null)[] = [null, ...AVATAR_EMOJI.map((_, index) => index)];
+  return (
+    <Sheet open={open} onClose={onClose} label="Avatar">
+      <p className="pt-2 text-[20px]" style={SERIF}>Avatar</p>
+      <div className="flex justify-center pt-5"><Avatar seed={me?.id || 'nexus'} name={me?.name} choice={key} size={88} /></div>
+      <div role="radiogroup" aria-label="Colour" className="mt-6 flex justify-between px-1">
+        {AVATAR_COLOR_KEYS.map(color => (
+          <button key={color} type="button" role="radio" aria-checked={pick.color === color} aria-label={color} onClick={() => setPick(prev => ({ ...prev, color }))}
+            className="nexus-press h-9 w-9 rounded-full" style={{ background: AVATAR_COLORS[color], boxShadow: pick.color === color ? '0 0 0 2px var(--surface), 0 0 0 4px var(--ink)' : 'inset 0 0 0 1px rgba(0,0,0,0.04)' }} />
+        ))}
+      </div>
+      <div role="radiogroup" aria-label="Emoji" className="mt-6 grid max-h-[34vh] grid-cols-6 gap-2.5 overflow-y-auto pb-1">
+        {cells.map(emoji => {
+          const on = pick.emoji === emoji;
+          return (
+            <button key={emoji ?? 'initials'} type="button" role="radio" aria-checked={on} aria-label={emoji == null ? 'Initials' : AVATAR_EMOJI[emoji]} onClick={() => setPick(prev => ({ ...prev, emoji }))}
+              className="nexus-press mx-auto flex aspect-square w-full max-w-[52px] items-center justify-center rounded-full"
+              style={{ background: on ? bg : 'var(--fill)', boxShadow: on ? '0 0 0 2px var(--ink)' : undefined }}>
+              {emoji == null
+                ? <span className="text-[15px] font-semibold" style={{ color: 'var(--ink)' }}>{initialsOf(me?.name) || 'Aa'}</span>
+                : <span className="text-[26px] leading-none">{AVATAR_EMOJI[emoji]}</span>}
+            </button>
+          );
+        })}
+      </div>
+      <button type="button" disabled={key === me?.avatar} onClick={() => onSave(key)} className="nx-btn nx-btn-primary mt-6 w-full">Save</button>
+    </Sheet>
   );
 }
 
@@ -1125,9 +1175,9 @@ function Row({ icon, tint, label, onClick, last, value }: { icon: IconName; tint
   return (
     <button type="button" onClick={onClick} data-icon={icon} data-tint={tint || undefined} className="flex min-h-[56px] w-full items-center pl-5 text-left active:bg-[var(--fill)]">
       <span className={`flex min-h-[56px] flex-1 items-center justify-between pr-4 ${last ? '' : 'border-b'}`} style={{ borderColor: 'var(--line)' }}>
-        <span className="nx-label" style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink)' }}>{label}</span>
+        <span className="nx-row-label" style={{ color: 'var(--ink)' }}>{label}</span>
         <span className="flex items-center gap-1.5">
-          {value && <span className="text-[16px] font-normal" style={{ color: 'var(--ink-soft)' }}>{value}</span>}
+          {value && <span className="text-[14px]" style={{ color: 'var(--ink-soft)' }}>{value}</span>}
           <Icon name="chevron-forward" size={18} style={{ color: 'var(--ink)' }} />
         </span>
       </span>
@@ -1140,9 +1190,9 @@ function ToggleRow({ icon, tint, label, on, onChange, last, disabled, flush }: {
   return (
     <button type="button" role="switch" aria-checked={on} disabled={disabled} onClick={() => onChange(!on)} data-icon={icon} data-tint={tint || undefined} className={`flex min-h-[56px] w-full items-center ${flush ? '' : 'pl-5'} text-left active:bg-[var(--fill)] disabled:opacity-50`}>
       <span className={`flex min-h-[56px] flex-1 items-center justify-between ${flush ? '' : 'pr-5'} ${last ? '' : 'border-b'}`} style={{ borderColor: 'var(--line)' }}>
-        <span className="nx-label" style={{ fontSize: 13, fontWeight: 500, color: 'var(--ink)' }}>{label}</span>
-        <span className="relative h-[22px] w-[40px] shrink-0 border transition-colors duration-150" style={{ borderColor: 'var(--ink)', background: on ? 'var(--ink)' : 'var(--surface)' }}>
-          <span className="absolute top-[3px] h-[14px] w-[14px] transition-transform duration-150" style={{ left: 3, transform: on ? 'translateX(18px)' : 'none', background: on ? 'var(--surface)' : 'var(--ink)' }} />
+        <span className="nx-row-label" style={{ color: 'var(--ink)' }}>{label}</span>
+        <span className="relative h-[28px] w-[48px] shrink-0 rounded-full transition-colors duration-200" style={{ background: on ? 'var(--ink)' : 'var(--fill-strong)' }}>
+          <span className="absolute top-[3px] h-[22px] w-[22px] rounded-full transition-transform duration-200" style={{ left: 3, transform: on ? 'translateX(20px)' : 'none', background: '#fff' }} />
         </span>
       </span>
     </button>
@@ -1155,10 +1205,10 @@ function AlertSheet({ call, peer, onDismiss, onReply }: { call: { peerId: string
     <Sheet open={!!call} onClose={onDismiss} label="Alert">
       {call && (
         <div className="flex flex-col items-center pb-1 pt-4 text-center">
-          <Avatar seed={call.peerId} name={call.name} size={88} />
+          <Avatar seed={call.peerId} name={call.name} choice={peer?.avatar} size={88} />
           <p className="nx-label mt-6" style={{ color: 'var(--ink-faint)' }}>Alert</p>
-          <p className="mt-3 text-[28px]" style={SERIF}>{call.name}</p>
-          <p className="mt-3 text-[16px] font-normal" style={{ color: 'var(--ink-soft)' }}>wants your attention. This is not a call.</p>
+          <p className="mt-3 text-[24px]" style={SERIF}>{call.name}</p>
+          <p className="mt-3 text-[14px]" style={{ color: 'var(--ink-soft)' }}>wants your attention. This is not a call.</p>
           <div className="mt-7 grid w-full grid-cols-2 gap-2">
             <button type="button" onClick={onDismiss} className="nx-btn nx-btn-secondary">Dismiss</button>
             <button type="button" onClick={onReply} className="nx-btn nx-btn-primary">Reply</button>
@@ -1182,7 +1232,7 @@ function MessageInfo({ msg, peerName }: { msg: LanMessage; peerName: string }) {
   ];
   return (
     <div className="pt-1">
-      <p className="pb-4 pt-1 text-[28px]" style={SERIF}>Message info</p>
+      <p className="pb-4 pt-1 text-[20px]" style={SERIF}>Message info</p>
       <div className="overflow-hidden border-y" style={{ borderColor: 'var(--line)' }}>
         {rows.map(([key, value], index) => (
           <div key={key} className={`flex min-h-[48px] items-center justify-between gap-4 text-[16px] ${index < rows.length - 1 ? 'border-b' : ''}`} style={{ borderColor: 'var(--line)' }}>
@@ -1207,7 +1257,7 @@ function TabButton({ active, label, onClick, badge }: { active: boolean; label: 
     <button type="button" onClick={onClick} aria-current={active ? 'page' : undefined} className="nx-tab flex min-h-[56px] items-center justify-center" style={{ height: 56 }}>
       <span className="relative inline-flex items-start gap-1">
         {label}
-        {!!badge && <span className="text-[12px] font-medium leading-none tabular-nums" style={{ color: 'var(--ink)' }} aria-label={`${badge} unread`}>{badge > 99 ? '99+' : badge}</span>}
+        {!!badge && <span className="text-[12px] font-medium leading-none tabular-nums" style={{ color: 'var(--badge)' }} aria-label={`${badge} unread`}>{badge > 99 ? '99+' : badge}</span>}
       </span>
     </button>
   );
@@ -1237,9 +1287,9 @@ function fileIcon(mime: string): IconName {
 
 function FileTile({ file }: { file: NonNullable<LanMessage['file']> }) {
   const src = imageSrc(file);
-  if (src) return <img src={src} alt="" className="h-11 w-11 shrink-0 object-cover" />;
+  if (src) return <img src={src} alt="" className="h-11 w-11 shrink-0 rounded-[12px] object-cover" />;
   return (
-    <span className="relative flex h-11 w-11 shrink-0 items-center justify-center border" style={{ background: 'var(--surface)', color: 'var(--ink)', borderColor: 'var(--bubble-line)' }}>
+    <span className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px]" style={{ background: 'var(--fill)', color: 'var(--ink)' }}>
       <Icon name={fileIcon(file.mime)} size={20} />
     </span>
   );
@@ -1291,7 +1341,7 @@ function VoiceNote({ file, mine }: { file: NonNullable<LanMessage['file']>; mine
 function Ticks({ state, compact, light }: { state: NonNullable<LanMessage['receipt']>; compact?: boolean; light?: boolean }) {
   if (state === 'failed') return <span className="inline-flex items-center gap-1" style={{ color: 'var(--ink)', fontWeight: 500 }}><Icon name="alert-circle" size={13} />{compact ? '' : 'Not sent · tap to retry'}</span>;
   if (state === 'queued') return <span aria-label="Waiting" className="inline-flex" style={{ color: light ? '#fff' : 'var(--faint)' }}><Icon name="time" size={13} /></span>;
-  const color = state === 'read' ? (light ? '#ffffff' : 'var(--ink)') : light ? 'rgba(255,255,255,0.88)' : 'var(--faint)';
+  const color = state === 'read' ? (light ? '#6CC4FF' : 'var(--read)') : light ? 'rgba(255,255,255,0.88)' : 'var(--faint)';
   return (
     <span aria-label={state === 'sent' ? 'Sent' : state === 'delivered' ? 'Delivered' : 'Read'} title={state} className="inline-flex shrink-0" style={{ color }}>
       <Icon name={state === 'sent' ? 'checkmark' : 'checkmark-done'} size={compact ? 16 : 15} />

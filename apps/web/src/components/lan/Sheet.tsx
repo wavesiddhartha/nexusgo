@@ -32,8 +32,8 @@ export function SheetAction({ icon, label, onClick, danger, last, disabled }: { 
       type="button"
       onClick={onClick}
       disabled={disabled}
-      className={`nx-label flex min-h-[56px] w-full items-center gap-3 px-0 text-left active:bg-[var(--fill)] disabled:opacity-50 ${last ? '' : 'border-b'}`}
-      style={{ color: 'var(--ink)', borderColor: 'var(--line)', fontSize: 13, fontWeight: danger ? 600 : 500 }}
+      className={`nx-row-label flex min-h-[56px] w-full items-center gap-3 px-0 text-left active:bg-[var(--fill)] disabled:opacity-50 ${last ? '' : 'border-b'}`}
+      style={{ color: danger ? 'var(--danger)' : 'var(--ink)', borderColor: 'var(--line)', fontWeight: 500 }}
     >
       <span className="flex-1">{label}</span>
       {icon && <Icon name={icon} size={20} />}

@@ -32,18 +32,18 @@ export interface DemoPack {
   transfer?: { id: string; peerId: string; name: string; sent: number; size: number; t0: number; mine: boolean };
 }
 
-function peer(id: string, name: string, online: boolean, linked: boolean, about = ''): LanPeer {
-  return { id, name, host: '192.168.1.20', port: 5000, linked, online, about, seen: Date.now() - (online ? 1000 : 3_600_000), rev: 2 };
+function peer(id: string, name: string, online: boolean, linked: boolean, about = '', avatar?: string): LanPeer {
+  return { id, name, avatar, host: '192.168.1.20', port: 5000, linked, online, about, seen: Date.now() - (online ? 1000 : 3_600_000), rev: 2 };
 }
 
 export function demoPack(scene: string): DemoPack {
   const now = Date.now();
-  const me: LanMe = { id: meId, name: 'Levi', about: 'Kitchen table', host: '192.168.1.8', port: 5123, rev: 3 };
+  const me: LanMe = { id: meId, name: 'Levi', about: 'Kitchen table', host: '192.168.1.8', port: 5123, rev: 3, avatar: 'e10.lilac' };
   const peers = [
-    peer(hinata, 'Hinata', true, true, 'Upstairs'),
-    peer(gojo, 'Gojo', true, true, 'Living room'),
-    peer(tanjiro, 'Tanjiro', false, false, 'Was in the garden'),
-    peer(nezuko, 'Nezuko', true, true),
+    peer(hinata, 'Hinata', true, true, 'Upstairs', 'e20.pink'),
+    peer(gojo, 'Gojo', true, true, 'Living room', 'e1.sky'),
+    peer(tanjiro, 'Tanjiro', false, false, 'Was in the garden', 'e23.mint'),
+    peer(nezuko, 'Nezuko', true, true, '', 'i.peach'),
   ];
   const events: LanEvent[] = [
     { type: 'chat', peerId: hinata, id: 'm1', text: 'Are you home?', ts: now - 1000 * 60 * 42, mine: false, seen: true, name: 'Hinata' },

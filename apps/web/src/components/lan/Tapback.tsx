@@ -96,10 +96,10 @@ export function Tapback({
         <div ref={host} />
       </div>
       {/* Reactions pill */}
-      <div className="absolute flex items-center px-1" role="group" aria-label="React" onClick={event => event.stopPropagation()}
+      <div className="absolute flex items-center rounded-full px-1.5" role="group" aria-label="React" onClick={event => event.stopPropagation()}
         style={{
           ...side, top: top - PILL_H - GAP, height: PILL_H,
-          background: 'var(--surface)', border: '1px solid var(--ink)',
+          background: 'var(--surface)', border: '1px solid var(--line)', boxShadow: '0 8px 28px rgba(0,0,0,0.08)',
           animation: 'nexus-spring 220ms var(--ease) both',
         }}>
         {REACTIONS.map((emoji, index) => {
@@ -107,25 +107,25 @@ export function Tapback({
           return (
             <button key={emoji} type="button" aria-label={`React: ${reactionLabel(emoji)}`} aria-pressed={on}
               onClick={() => { setPicked(on ? '' : emoji); onReact(emoji); close(); }}
-              className="relative flex h-11 w-11 items-center justify-center text-[26px] leading-none active:opacity-50"
+              className="relative isolate flex h-11 w-11 items-center justify-center rounded-full text-[26px] leading-none active:opacity-50"
               style={{ animation: `nexus-pop 220ms ${index * 15}ms var(--ease) both` }}>
               {emoji}
-              {on && <span className="absolute bottom-0.5 left-2.5 right-2.5 h-px" style={{ background: 'var(--ink)' }} aria-hidden />}
+              {on && <span className="absolute inset-0.5 -z-10 rounded-full" style={{ background: 'var(--fill)' }} aria-hidden />}
             </button>
           );
         })}
       </div>
       {/* Actions */}
-      <div className="absolute w-[220px] overflow-hidden" onClick={event => event.stopPropagation()}
+      <div className="absolute w-[220px] overflow-hidden rounded-[18px]" onClick={event => event.stopPropagation()}
         style={{
           ...side, top: top + height + GAP,
-          background: 'var(--surface)', border: '1px solid var(--ink)',
+          background: 'var(--surface)', border: '1px solid var(--line)', boxShadow: '0 8px 28px rgba(0,0,0,0.08)',
           animation: 'nexus-spring 220ms 30ms var(--ease) both',
         }}>
         {actions.map((action, index) => (
           <button key={action.label} type="button" onClick={() => close(action.run)}
-            className={`nx-label flex h-12 w-full items-center justify-between px-4 text-left active:bg-[var(--fill)] ${index < actions.length - 1 ? 'border-b' : ''}`}
-            style={{ color: 'var(--ink)', borderColor: 'var(--line)', fontSize: 13, fontWeight: 500 }}>
+            className={`nx-row-label flex h-12 w-full items-center justify-between px-4 text-left active:bg-[var(--fill)] ${index < actions.length - 1 ? 'border-b' : ''}`}
+            style={{ color: action.danger ? 'var(--danger)' : 'var(--ink)', borderColor: 'var(--line)' }}>
             {action.label}
             <Icon name={action.icon} size={20} />
           </button>

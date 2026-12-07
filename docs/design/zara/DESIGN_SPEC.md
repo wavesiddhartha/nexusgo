@@ -1,3 +1,50 @@
+# NexusGo design spec: soft monochrome, ChatGPT typography (Dec 7, 2026, 10:08 PM NPT)
+
+> **Current direction.** Siddhartha found the square editorial build harsh, and the Didone headings didn't suit it. The app is now round and soft, and uses one typeface the way ChatGPT does. The sections further down are the earlier editorial passes, kept for history.
+
+## Type: Inter for everything (ChatGPT scale)
+ChatGPT's product shell uses the system sans, and OpenAI's own sites use OpenAI Sans (formerly Söhne). Both are proprietary, so the closest OFL match is **Inter**, which is already bundled as a variable font. There is no serif anywhere.
+
+| Role | Size / line | Weight | Tracking | Notes |
+|---|---|---|---|---|
+| Screen title (NexusGo, Files, Profile) | 28 / 1.2 | 600 | −0.02em | sentence case; the wordmark is plain text |
+| Sheet / dialog title | 20 / 1.2 | 600 | −0.02em | Alert name 24, profile name 22 |
+| Chat header name | 17 / 1.25 | 600 | −0.01em | |
+| Message and body text | 16 / 1.45–1.5 | 400 | 0 | composer 16 (ChatGPT mobile: 16/24) |
+| List names | 16 | 600 | −0.01em | |
+| Secondary (previews, notes, status) | 14 | 400 | 0 | #5D5D5D |
+| Section labels, links, tabs | 13–14 | 500 | 0 | sentence case, no tracked caps |
+| Micro (times, ticks) | 12 | 400 | 0 | #5D5D5D |
+| Buttons | 15 | 600 | −0.005em | ChatGPT web uses 14/600; 15 for touch |
+
+Text is #0D0D0D on #FFFFFF; the only grey text is #5D5D5D (6.6:1).
+
+Sources:
+- getappdesign.md/designs/chatgpt: body 16/24, button 14/600, caption 12/16, prompt title 24/28.
+- ds.dotui.org/systems/chatgpt: titles at weight 600, secondary 14/20, labels 12/18.
+- font-inspector.com/fonts-used-by/chatgpt: system stack at 400/500/600.
+- shadcn.io/design/openai: OpenAI Sans 16/24 body, 13/500 labels, 28/600 wordmark.
+
+## Shapes: round and soft, still minimal
+- **Bubbles:** 20 px radius, 6 px on the corners where grouped bubbles meet. Mine are #0D0D0D with white text. Theirs are #F2F2F2 with no outline.
+- **Shapes:** buttons are pills (primary black, secondary #F2F2F2). The composer, search and name fields are #F2F2F2 pills. The send button is a black circle with an arrow and appears only when there's text.
+- **Sheets:** 24 px top radius. The long-press emoji picker is a pill and the action menu has an 18 px radius, both with a light #E5E5E5 edge.
+- **Small parts:** reaction chips, unread counts and the scroll button are round. Toggles are 48×28 pills, and file tiles have a 12–14 px radius.
+- **Colour:** black and white only. Grey fills are the only tint.
+- **Semantic colour (10:14 PM NPT).** Black is still the primary. Colour appears only where it carries meaning:
+  - **Destructive actions** use red #D92D20 for text and icons: Delete message, Block, Report, Delete all my data. A destructive confirm (Block, Delete all my data) gets a red filled pill as its primary action, with a grey Cancel. Normal actions stay black. The app has no Clear chat action.
+  - **Online** is a green #22A35A dot on avatars, in the chat header and on the Wi‑Fi status.
+  - **Links and read ticks** are blue: links #0B6BDE, read ticks #1D8CF0, the way WhatsApp does them.
+  - **Unread** badges and counts use the same blue.
+- **Avatars.** You can pick from 34 curated emoji in four groups:
+  - faces: 🙂 😎 🥳 🤓 😇 🤠 🥰 🤗
+  - animals: 🐱 🐶 🦊 🐼 🐨 🐸 🐧 🦉 🐙 🦋 🐝 🐢
+  - nature: 🌸 🌻 🌵 🍀 🌈 🌙 ⭐ 🔥
+  - things: 🍓 🥑 🍩 🎧 🎨 🪴
+
+  Initials are also an option. The emoji or initials sit on one of 8 pastel discs: cloud #EEEEEE, peach #FFE2D1, lemon #FFF1BF, mint #D6F2E1, aqua #D3F1F0, sky #DCEAFF, lilac #E8E1FF, pink #FFDDEA. The choice syncs as `e<n>.<colour>` or `i.<colour>` in hello and profile, which fits the engine's `[a-z0-9.]{1,24}` limit. Chats, chat headers, pins and alerts all show it.
+- **Icon:** an Inter 600 "N", white on black (`icon.py`).
+
 # NexusGo design spec: editorial monochrome (Dec 7, 2026)
 
 This replaces the One Year blue and hero spec, which is kept as `../DESIGN_SPEC.md` history.

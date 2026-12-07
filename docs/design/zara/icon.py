@@ -1,4 +1,4 @@
-"""NexusGo editorial icon: an 'N' monogram in Bodoni Moda (SIL OFL), white on black. Our own mark; no third-party logo."""
+"""NexusGo editorial icon: an 'N' monogram in Inter (SIL OFL), white on black. Our own mark; no third-party logo."""
 import io, glob, os, cairosvg
 from fontTools.ttLib import TTFont
 from fontTools.varLib.instancer import instantiateVariableFont
@@ -7,13 +7,13 @@ from fontTools.pens.boundsPen import BoundsPen
 from fontTools.pens.transformPen import TransformPen
 from PIL import Image, ImageDraw
 
-FONT = '/workspace/nexus-test/refine/zara/fonts/bodonimoda_BodoniModa[opsz,wght].ttf'
+FONT = '/usr/share/fonts/truetype/sand-box/google/Inter/Inter-VariableFont_opsz,wght.ttf'
 def load(wght, opsz):
     f = instantiateVariableFont(TTFont(FONT), {'wght': wght, 'opsz': opsz})
     return f.getGlyphSet(), f.getBestCmap()
-# Bodoni Moda to match the wordmark. Medium weight and a low optical size keep the hairlines visible at 48 px.
-gs, cmap = load(560, 14)
-STAT = load(800, 6)
+# Inter, the app's only face: semibold for the launcher, bold for the 24 dp status icon.
+gs, cmap = load(600, 32)
+STAT = load(700, 14)
 
 def glyph_path(ch, box, cx=54, cy=54, src=None):
     global gs, cmap
@@ -62,7 +62,7 @@ def vec(body, comment, size='108dp'):
     return (f'<?xml version="1.0" encoding="utf-8"?>\n<!-- {comment} -->\n<vector xmlns:android="http://schemas.android.com/apk/res/android"\n'
             f'    android:width="{size}" android:height="{size}"\n    android:viewportWidth="108" android:viewportHeight="108">\n{body}\n</vector>\n')
 open(R+'/drawable/ic_launcher_background.xml','w').write(vec(f'    <path android:pathData="M0,0h108v108h-108z" android:fillColor="{B}"/>', 'NexusGo icon background: black.'))
-open(R+'/drawable/ic_launcher_foreground.xml','w').write(vec(f'    <path android:pathData="{N_ICON}" android:fillColor="{W}"/>', 'NexusGo monogram: N in Bodoni Moda (SIL OFL), white. Original mark.'))
+open(R+'/drawable/ic_launcher_foreground.xml','w').write(vec(f'    <path android:pathData="{N_ICON}" android:fillColor="{W}"/>', 'NexusGo monogram: N in Inter (SIL OFL), white. Original mark.'))
 open(R+'/drawable/ic_launcher_monochrome.xml','w').write(vec(f'    <path android:pathData="{N_ICON}" android:fillColor="#FFFFFF"/>', 'Themed (monochrome) icon: the N monogram.'))
 open(R+'/drawable/splash_mark.xml','w').write(vec(f'    <path android:pathData="{N_SPLASH}" android:fillColor="{B}"/>', 'Splash mark: black N monogram on white.'))
 open(R+'/drawable/ic_stat_nexus.xml','w').write(vec(f'    <path android:pathData="{N_STAT}" android:fillColor="#FFFFFFFF"/>', 'Notification icon: the N monogram, white silhouette.', size='24dp'))

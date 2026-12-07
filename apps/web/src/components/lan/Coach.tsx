@@ -31,8 +31,8 @@ export function CoachMark({ open, onDone, title, body, art }: { open: boolean; o
     <Sheet open={open} onClose={onDone} label={title}>
       <div className="px-2 pt-1">
         <div className="flex min-h-[132px] items-center justify-center overflow-hidden border px-4 py-5" style={{ borderColor: 'var(--line)' }}>{art}</div>
-        <h2 className="nx-serif mt-6 text-[28px]">{title}</h2>
-        <p className="mt-3 max-w-[320px] text-[16px] font-normal leading-relaxed" style={{ color: 'var(--ink-soft)' }}>{body}</p>
+        <h2 className="nx-serif mt-6 text-[20px]">{title}</h2>
+        <p className="mt-3 max-w-[320px] text-[14px] leading-relaxed" style={{ color: 'var(--ink-soft)' }}>{body}</p>
         <button type="button" onClick={onDone} className="nx-btn nx-btn-primary mt-6 w-full">Got it</button>
       </div>
     </Sheet>

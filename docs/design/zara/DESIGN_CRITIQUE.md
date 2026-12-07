@@ -1,3 +1,14 @@
+# Addendum, 10:20 PM NPT: semantic colour + emoji avatars
+- Red appears only on actions that destroy something, which matches iOS, Material and ChatGPT. Confirm sheets lead with a red filled pill.
+- A little colour does real work: a green dot means online, blue means link, read or unread, and the pastel avatar discs make people easy to tell apart. Black stays the primary colour, and nothing is decorative.
+- **Watch:** emoji glyphs depend on the device's emoji font (Noto on Android), so they look slightly different across phones.
+
+# Addendum, 10:15 PM NPT: round + ChatGPT type
+- **Fixed:** the harsh square bubbles and buttons are now 20 px bubbles, pills, 24 px sheets and a round picker and menu. Their bubbles are soft #F2F2F2 with no outline.
+- **Fixed:** the Didone and Times mix is now one face (Inter) on ChatGPT's scale, all in sentence case. Nothing is under 400 weight or 12 px, and grey text is #5D5D5D.
+- **Still open:** the Chats wordmark is now just "NexusGo" set in Inter 600. That is clean, but it is less distinctive than a drawn logo, so a custom wordmark is worth doing later.
+- **Fixed:** the app icon, splash and notification icon are redrawn as an Inter semibold "N", white on black, to match.
+
 # NexusGo design critique: editorial black and white (Dec 7, 2026, 9:55 PM NPT)
 
 This is a self-critique of the build in the journey screenshots (`journey/01…26`, emulator B). It was written before pushing. It replaces the 7:46 PM critique, which is kept below for history.

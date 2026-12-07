@@ -8,28 +8,10 @@ import './globals.css';
 // Vendored SIL OFL files in src/fonts. next/font/google fetches Google at build time
 // and the CSS it returns is not stable across machines (Node 26 on macOS failed with
 // "Cannot read properties of null (reading '1')" in the Google font loader).
-// Inter (SIL OFL, src/fonts/OFL-Inter.txt): the neutral UI sans, regular (400) to semibold (600). No light weights.
+// Inter (SIL OFL, src/fonts/OFL-Inter.txt): the one face for everything, ChatGPT-style. Weights 400/500/600.
 const inter = localFont({
   src: [{ path: '../fonts/Inter-Variable.woff2', weight: '100 900', style: 'normal' }],
   variable: '--font-sans',
-  display: 'swap',
-});
-
-// Bodoni Moda (SIL OFL, src/fonts/OFL-BodoniModa.txt): Didone for the NEXUSGO wordmark, screen titles and the chat-header name.
-// Used at weight 500-600 with optical sizing so the hairlines stay visible.
-const bodoni = localFont({
-  src: [{ path: '../fonts/BodoniModa-Variable.woff2', weight: '400 900', style: 'normal' }],
-  variable: '--font-didone',
-  display: 'swap',
-});
-
-// Tinos (SIL OFL, src/fonts/OFL-Tinos.txt): Times New Roman-metric serif for body and list text.
-const tinos = localFont({
-  src: [
-    { path: '../fonts/Tinos-Regular.woff2', weight: '400', style: 'normal' },
-    { path: '../fonts/Tinos-Bold.woff2', weight: '700', style: 'normal' },
-  ],
-  variable: '--font-serif',
   display: 'swap',
 });
 
@@ -83,7 +65,7 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${inter.variable} ${bodoni.variable} ${tinos.variable} ${dmMono.variable}`}>
+    <html lang="en" className={`${inter.variable} ${dmMono.variable}`}>
       <body className="antialiased">
         {children}
         <Toaster
@@ -94,12 +76,12 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
               background:    '#000000',
               color:         '#ffffff',
               border:        'none',
-              borderRadius:  '0px',
+              borderRadius:  '999px',
               fontFamily:    'var(--font-sans), Inter, sans-serif',
-              fontSize:      '14px',
+              fontSize:      '15px',
               fontWeight:    '500',
-              letterSpacing: '0.03em',
-              textTransform: 'uppercase',
+              letterSpacing: '0',
+              textTransform: 'none',
               padding:       '14px 16px',
               boxShadow:     'none',
             },

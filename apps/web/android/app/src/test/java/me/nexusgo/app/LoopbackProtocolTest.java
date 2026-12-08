@@ -68,6 +68,10 @@ public class LoopbackProtocolTest {
             send(HistoryOps.reactFrame(msgId, emoji, id));
             synchronized (history) { HistoryOps.applyReaction(history, msgId, emoji, true); }
         }
+        void edit(String msgId, String text, long at) throws Exception {
+            synchronized (history) { assertNotNull(HistoryOps.applyEdit(history, msgId, text, null, true, at)); }
+            send(HistoryOps.editFrame(msgId, text, id, at));
+        }
         void deleteForEveryone(String msgId) throws Exception {
             synchronized (history) { assertNotNull(HistoryOps.tombstone(history, msgId, null, false)); }
             send(HistoryOps.deleteFrame(msgId, id));
@@ -165,5 +169,52 @@ public class LoopbackProtocolTest {
         b.next();
         a.send(HistoryOps.reactFrame("m-voice", "❤️", "A"));
         assertEquals("ignored", b.next().getString("type"));
+    }
+
+    @Test public void editSyncsInPlaceAndMarksBothSides() throws Exception {
+        HistoryOps.find(a.history, "m-text").put("text", "see you at 5");
+        HistoryOps.find(b.history, "m-text").put("text", "see you at 5");
+        a.edit("m-text", "see you at 6", 2000);
+        JSONObject ev = b.next();
+        assertEquals("edit", ev.getString("type"));
+        assertEquals("see you at 6", ev.getString("text"));
+        assertFalse(ev.getBoolean("mine"));
+        for (Phone p : new Phone[] { a, b }) {
+            JSONObject m = HistoryOps.find(p.history, "m-text");
+            assertEquals("see you at 6", m.getString("text"));
+            assertTrue(m.getBoolean("edited"));
+            assertEquals(2000L, m.getLong("editedAt"));
+        }
+        assertEquals("edited in place, not added", 3, b.history.size());
+    }
+
+    @Test public void peerCannotEditMyMessage() throws Exception {
+        HistoryOps.find(a.history, "m-text").put("text", "original");
+        b.send(HistoryOps.editFrame("m-text", "hacked", "B", 5));
+        assertEquals("ignored", a.next().getString("type"));
+        assertEquals("original", HistoryOps.find(a.history, "m-text").getString("text"));
+    }
+
+    @Test public void filesVoiceAndDeletedMessagesCannotBeEdited() throws Exception {
+        for (String id : new String[] { "m-voice", "m-photo" }) {
+            HistoryOps.find(b.history, id).put("mime", "audio/mp4").put("text", "caption");
+            a.send(HistoryOps.editFrame(id, "new text", "A", 5));
+            assertEquals("ignored", b.next().getString("type"));
+        }
+        HistoryOps.find(a.history, "m-text").put("text", "t");
+        HistoryOps.find(b.history, "m-text").put("text", "t");
+        a.deleteForEveryone("m-text");
+        b.next();
+        a.send(HistoryOps.editFrame("m-text", "late", "A", 9));
+        assertEquals("ignored", b.next().getString("type"));
+    }
+
+    @Test public void olderEditNeverReplacesNewerOne() throws Exception {
+        HistoryOps.find(b.history, "m-text").put("text", "v0");
+        a.send(HistoryOps.editFrame("m-text", "v2", "A", 200));
+        assertEquals("edit", b.next().getString("type"));
+        a.send(HistoryOps.editFrame("m-text", "v1", "A", 100));
+        assertEquals("ignored", b.next().getString("type"));
+        assertEquals("v2", HistoryOps.find(b.history, "m-text").getString("text"));
     }
 }

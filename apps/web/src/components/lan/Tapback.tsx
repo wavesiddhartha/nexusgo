@@ -16,7 +16,7 @@ const ROW_H = 48;
  * standard emoji sits above it and the actions list below. Fades and a short slide only.
  */
 export function Tapback({
-  msg, rect, mine, myReaction, onClose, onReact, onReply, onCopy, onInfo, onOpen, onRetry, onDelete, quick = REACTIONS as unknown as string[], onMore, onSelect,
+  msg, rect, mine, myReaction, onClose, onReact, onReply, onCopy, onEdit, onSave, onInfo, onOpen, onRetry, onDelete, quick = REACTIONS as unknown as string[], onMore, onSelect,
 }: {
   quick?: string[];
   onMore?: () => void;
@@ -29,6 +29,10 @@ export function Tapback({
   onReact: (emoji: string) => void;
   onReply: () => void;
   onCopy?: () => void;
+  /** My own plain text messages only: put the text back in the composer. */
+  onEdit?: () => void;
+  /** Received pictures and files: save another copy to Downloads or the gallery. */
+  onSave?: () => void;
   onInfo: () => void;
   onOpen?: () => void;
   onRetry?: () => void;
@@ -43,6 +47,8 @@ export function Tapback({
   const actions: { icon: IconName; label: string; run: () => void; danger?: boolean }[] = [
     { icon: 'arrow-undo', label: 'Reply', run: onReply },
     ...(onCopy ? [{ icon: 'copy' as IconName, label: 'Copy', run: onCopy }] : []),
+    ...(onEdit ? [{ icon: 'pencil' as IconName, label: 'Edit', run: onEdit }] : []),
+    ...(onSave ? [{ icon: 'download' as IconName, label: 'Save to device', run: onSave }] : []),
     ...(onOpen ? [{ icon: 'open' as IconName, label: 'Open', run: onOpen }] : []),
     ...(onRetry ? [{ icon: 'reload' as IconName, label: 'Send again', run: onRetry }] : []),
     { icon: 'information-circle', label: 'Info', run: onInfo },
@@ -89,7 +95,7 @@ export function Tapback({
 
   return (
     <div className="fixed inset-0 z-40" role="dialog" aria-label="Message actions" onClick={() => close()}
-      style={{ background: 'rgba(255,255,255,0.92)', opacity: closing ? 0 : 1, transition: 'opacity 220ms var(--ease)', animation: 'nexus-fade 220ms var(--ease)' }}>
+      style={{ background: 'var(--veil)', opacity: closing ? 0 : 1, transition: 'opacity 220ms var(--ease)', animation: 'nexus-fade 220ms var(--ease)' }}>
       {/* The lifted bubble */}
       <div className="pointer-events-none absolute"
         style={{
@@ -103,7 +109,7 @@ export function Tapback({
       <div className="absolute flex items-center rounded-full px-1.5" role="group" aria-label="React" onClick={event => event.stopPropagation()}
         style={{
           ...side, top: top - PILL_H - GAP, height: PILL_H,
-          background: 'var(--surface)', border: '1px solid var(--line)', boxShadow: '0 8px 28px rgba(0,0,0,0.08)',
+          background: 'var(--surface)', border: '1px solid var(--line)', boxShadow: 'var(--shadow-pop)',
           animation: 'nexus-spring 220ms var(--ease) both',
         }}>
         {quick.map((emoji, index) => {
@@ -129,7 +135,7 @@ export function Tapback({
       <div className="absolute w-[220px] overflow-hidden rounded-[18px]" onClick={event => event.stopPropagation()}
         style={{
           ...side, top: top + height + GAP,
-          background: 'var(--surface)', border: '1px solid var(--line)', boxShadow: '0 8px 28px rgba(0,0,0,0.08)',
+          background: 'var(--surface)', border: '1px solid var(--line)', boxShadow: 'var(--shadow-pop)',
           animation: 'nexus-spring 220ms 30ms var(--ease) both',
         }}>
         {actions.map((action, index) => (

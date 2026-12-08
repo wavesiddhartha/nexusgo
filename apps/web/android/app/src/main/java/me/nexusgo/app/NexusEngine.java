@@ -158,6 +158,24 @@ public final class NexusEngine {
         /** Set when the bytes come over a separate raw TCP stream instead of JSON lines. */
         boolean stream;
         String token = "";
+        /** Sender promised a SHA-256 trailer after the bytes; checked before the file is saved. */
+        boolean sum;
+    }
+
+    /** Checksum failed: the bytes that arrived are not the bytes that were sent. */
+    private static final class ChecksumMismatch extends java.io.IOException {
+        ChecksumMismatch() { super("Checksum mismatch"); }
+    }
+
+    /** The other phone has no room for the file. */
+    private static final class NoRoom extends java.io.IOException {
+        NoRoom() { super("No room"); }
+    }
+
+    private static String readableSize(long bytes) {
+        if (bytes >= 1L << 30) return String.format(java.util.Locale.US, "%.1f GB", bytes / (double) (1L << 30));
+        if (bytes >= 1L << 20) return String.format(java.util.Locale.US, "%.0f MB", bytes / (double) (1L << 20));
+        return Math.max(1, bytes / 1024) + " KB";
     }
 
     /** Stream file data in 1 MB blocks over its own socket, so large files run at LAN speed. */
@@ -325,10 +343,8 @@ public final class NexusEngine {
         }
         saveHistory();
         Peer peer = peers.get(peerId);
-        if (peer != null && authed(peer)) {
-            for (String id : ids) {
-                try { write(peer.link, receiptJson(id, "read")); } catch (Exception ignored) {}
-            }
+        if (peer != null && authed(peer) && !ids.isEmpty()) {
+            try { write(peer.link, batchReceiptJson(ids, "read")); } catch (Exception ignored) {}
         }
     }
 
@@ -355,6 +371,42 @@ public final class NexusEngine {
         ev.put("emoji", emoji == null ? "" : emoji);
         ev.put("mine", true);
         emit(ev);
+    }
+
+    /**
+     * Edit one of my own text messages. The bubble changes in place on both phones and shows "Edited".
+     * If the original never left this phone (peer away), the queued message itself is rewritten;
+     * otherwise an edit frame is queued like any other message.
+     */
+    static void editMessage(String peerId, String id, String text) throws Exception {
+        Peer peer = requireKnown(peerId);
+        long at = System.currentTimeMillis();
+        String clean;
+        synchronized (history) { clean = HistoryOps.applyEdit(history, id, text, null, true, at); }
+        if (clean == null) throw new IllegalArgumentException("That message can't be edited");
+        boolean rewritten = false;
+        synchronized (outbox) {
+            for (JSONObject item : outbox) {
+                JSONObject payload = item.optJSONObject("payload");
+                if (id.equals(item.optString("id")) && payload != null) {
+                    if ("chat".equals(payload.optString("type"))) { payload.put("text", clean); rewritten = true; }
+                }
+            }
+            // Only the newest queued edit matters.
+            outbox.removeIf(item -> id.equals(item.optString("id")) && item.optJSONObject("payload") != null && "edit".equals(item.optJSONObject("payload").optString("type")));
+        }
+        saveHistory();
+        saveOutbox();
+        JSObject ev = new JSObject();
+        ev.put("type", "edit");
+        ev.put("peerId", peerId);
+        ev.put("id", id);
+        ev.put("text", clean);
+        ev.put("editedAt", at);
+        ev.put("mine", true);
+        emit(ev);
+        if (!rewritten) deliver(peer, HistoryOps.editFrame(id, clean, myId, at), true);
+        else saveOutbox();
     }
 
     /**
@@ -398,6 +450,83 @@ public final class NexusEngine {
         ev.put("type", "clear");
         ev.put("peerId", peerId);
         emit(ev);
+    }
+
+    /**
+     * Saves another copy of a received (or kept) file to the phone, at full original quality: pictures and
+     * videos go to the gallery (Pictures/Movies), everything else to Downloads. Every call makes a new copy.
+     * Returns {where: "Photos"|"Downloads", name}. Throws a plain-language message when the app's own copy is gone.
+     */
+    static JSObject saveToDevice(String id) throws Exception {
+        String uri = null, name = "file", mime = "application/octet-stream";
+        synchronized (history) {
+            JSONObject ev = HistoryOps.find(history, id);
+            if (ev != null && !ev.optBoolean("deleted")) {
+                uri = ev.optString("uri", "");
+                name = ev.optString("name", "file");
+                String m = ev.optString("mime", "");
+                if (!m.isEmpty()) mime = m;
+            }
+        }
+        if (uri == null || uri.isEmpty()) throw new java.io.IOException("This file is no longer in NexusGo. Ask them to send it again.");
+        Uri source = Uri.parse(uri);
+        boolean picture = mime.startsWith("image/") || mime.startsWith("video/");
+        String where = picture ? "Photos" : "Downloads";
+        String clean = name == null || name.trim().isEmpty() ? "file" : name.replaceAll("[\\/]", "_");
+        try (InputStream in = "file".equals(source.getScheme()) ? new FileInputStream(new File(source.getPath())) : app.getContentResolver().openInputStream(source)) {
+            if (in == null) throw new java.io.FileNotFoundException("gone");
+            if (Build.VERSION.SDK_INT >= 29) {
+                ContentValues values = new ContentValues();
+                values.put(MediaStore.MediaColumns.DISPLAY_NAME, clean);
+                values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+                values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+                Uri collection;
+                if (mime.startsWith("image/")) {
+                    values.put(MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_PICTURES + "/NexusGo");
+                    collection = MediaStore.Images.Media.EXTERNAL_CONTENT_URI;
+                } else if (mime.startsWith("video/")) {
+                    values.put(MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_MOVIES + "/NexusGo");
+                    collection = MediaStore.Video.Media.EXTERNAL_CONTENT_URI;
+                } else {
+                    values.put(MediaStore.MediaColumns.RELATIVE_PATH, android.os.Environment.DIRECTORY_DOWNLOADS);
+                    collection = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+                }
+                Uri dest = app.getContentResolver().insert(collection, values);
+                if (dest == null) throw new java.io.IOException("Could not save to " + where);
+                try (OutputStream os = app.getContentResolver().openOutputStream(dest)) {
+                    if (os == null) throw new java.io.IOException("Could not save to " + where);
+                    byte[] buf = new byte[STREAM_BUF];
+                    int n;
+                    while ((n = in.read(buf)) >= 0) os.write(buf, 0, n);
+                } catch (Exception e) {
+                    app.getContentResolver().delete(dest, null, null);
+                    throw e;
+                }
+                values.clear();
+                values.put(MediaStore.MediaColumns.IS_PENDING, 0);
+                app.getContentResolver().update(dest, values, null, null);
+            } else {
+                File dir = app.getExternalFilesDir(picture ? android.os.Environment.DIRECTORY_PICTURES : android.os.Environment.DIRECTORY_DOWNLOADS);
+                if (dir == null) throw new java.io.IOException("Storage isn't available");
+                if (!dir.exists()) dir.mkdirs();
+                File target = new File(dir, clean);
+                int copy = 1;
+                String stem = clean.contains(".") ? clean.substring(0, clean.lastIndexOf('.')) : clean;
+                String ext = clean.contains(".") ? clean.substring(clean.lastIndexOf('.')) : "";
+                while (target.exists()) target = new File(dir, stem + " (" + (copy++) + ")" + ext);
+                try (OutputStream os = new FileOutputStream(target)) {
+                    byte[] buf = new byte[STREAM_BUF];
+                    int n;
+                    while ((n = in.read(buf)) >= 0) os.write(buf, 0, n);
+                }
+            }
+        } catch (java.io.FileNotFoundException | SecurityException e) {
+            throw new java.io.IOException("The copy in NexusGo was deleted, so there's nothing to save. Ask them to send it again.");
+        }
+        JSObject ret = new JSObject();
+        ret.put("where", where);
+        ret.put("name", clean);
+        return ret;
     }
 
     /** Removes the Downloads entry or app file this phone made for a received file. */
@@ -1060,15 +1189,20 @@ public final class NexusEngine {
                 return;
             }
             if ("receipt".equals(type)) {
-                String id = msg.optString("id");
                 String state = "read".equals(msg.optString("state")) ? "read" : "delivered";
-                updateReceipt(peer.id, id, state);
-                JSObject ev = new JSObject();
-                ev.put("type", "receipt");
-                ev.put("peerId", peer.id);
-                ev.put("id", id);
-                ev.put("state", state);
-                emit(ev);
+                List<String> got = new ArrayList<>();
+                JSONArray many = msg.optJSONArray("ids");
+                if (many != null) for (int i = 0; i < many.length(); i++) got.add(many.optString(i));
+                else got.add(msg.optString("id"));
+                updateReceipts(peer.id, got, state);
+                for (String id : got) {
+                    JSObject ev = new JSObject();
+                    ev.put("type", "receipt");
+                    ev.put("peerId", peer.id);
+                    ev.put("id", id);
+                    ev.put("state", state);
+                    emit(ev);
+                }
                 return;
             }
             if ("nudge".equals(type)) {
@@ -1084,7 +1218,7 @@ public final class NexusEngine {
                 emit(ev);
                 return;
             }
-            if ("react".equals(type) || "delete".equals(type)) {
+            if ("react".equals(type) || "delete".equals(type) || "edit".equals(type)) {
                 HistoryOps.Inbound result;
                 synchronized (history) { result = HistoryOps.inbound(history, peer.id, msg); }
                 if (result == null) return;
@@ -1133,6 +1267,11 @@ public final class NexusEngine {
                 holdWake(false);
                 return;
             }
+            if ("file-full".equals(type)) {
+                java.util.concurrent.CompletableFuture<Long> waiter = offsetWait.remove(msg.optString("id"));
+                if (waiter != null) waiter.complete(-2L);
+                return;
+            }
             if ("file-nack".equals(type)) {
                 JSObject ev = new JSObject();
                 ev.put("type", "file-nack");
@@ -1175,8 +1314,34 @@ public final class NexusEngine {
             write(peer.link, receiptJson(msg.optString("id"), "delivered"));
             return;
         }
+        long wantSize = msg.optLong("size");
+        if (wantSize > 0) {
+            // Bytes land in the cache first and are then copied to Downloads, so both copies exist for a moment.
+            long free = app.getCacheDir().getUsableSpace();
+            File partial = new File(app.getCacheDir(), "nx-" + id);
+            long have0 = partial.exists() ? Math.min(partial.length(), wantSize) : 0;
+            long need = (wantSize - have0) + wantSize + (32L << 20);
+            if (free < need) {
+                JSONObject full = new JSONObject();
+                full.put("type", "file-full");
+                full.put("id", msg.optString("id"));
+                full.put("need", need);
+                full.put("free", free);
+                write(peer.link, full);
+                JSObject ev = new JSObject();
+                ev.put("type", "file-failed");
+                ev.put("peerId", peer.id);
+                ev.put("id", msg.optString("id"));
+                ev.put("name", msg.optString("name", "file"));
+                ev.put("text", "Not enough storage to receive " + msg.optString("name", "the file") + ". Free up " + readableSize(need - free) + " and ask them to send it again.");
+                ev.put("mine", false);
+                emit(ev);
+                return;
+            }
+        }
         Incoming file = new Incoming();
         file.peerId = peer.id;
+        file.sum = msg.optBoolean("sum", false);
         file.stream = msg.optBoolean("stream", false);
         file.token = msg.optString("token", "");
         file.name = msg.optString("name", "file");
@@ -1534,10 +1699,27 @@ public final class NexusEngine {
             socket.setSoTimeout(30_000);
             byte[] buf = new byte[STREAM_BUF];
             long lastEmit = 0;
+            java.security.MessageDigest digest = null;
+            if (file.sum) {
+                digest = java.security.MessageDigest.getInstance("SHA-256");
+                if (file.have > 0) {
+                    // Resuming: the checksum covers the whole file, so fold in what is already on disk.
+                    try (InputStream old = new FileInputStream(file.file)) {
+                        long left = file.have;
+                        while (left > 0) {
+                            int n = old.read(buf, 0, (int) Math.min(buf.length, left));
+                            if (n < 0) throw new java.io.IOException("Partial file shorter than expected");
+                            digest.update(buf, 0, n);
+                            left -= n;
+                        }
+                    }
+                }
+            }
             while (file.have < file.size) {
                 int n = raw.read(buf, 0, (int) Math.min(buf.length, file.size - file.have));
                 if (n < 0) break;
                 file.out.write(buf, 0, n);
+                if (digest != null) digest.update(buf, 0, n);
                 file.have += n;
                 long now = System.currentTimeMillis();
                 if (now - lastEmit > 250) {
@@ -1547,7 +1729,35 @@ public final class NexusEngine {
             }
             if (file.have >= file.size && peer != null) {
                 emitProgress(file.peerId, rawId, file.name, file.have, file.size, false);
+                if (digest != null) {
+                    byte[] theirs = new byte[32];
+                    int got = 0;
+                    while (got < 32) {
+                        int n = raw.read(theirs, got, 32 - got);
+                        if (n < 0) break;
+                        got += n;
+                    }
+                    if (got < 32 || !java.security.MessageDigest.isEqual(theirs, digest.digest())) {
+                        Log.w(TAG, "checksum mismatch " + id);
+                        incoming.remove(id);
+                        closeIncoming(file, true);
+                        new File(app.getCacheDir(), "nx-" + id + ".meta").delete();
+                        holdWake(false);
+                        try { socket.getOutputStream().write('X'); socket.getOutputStream().flush(); } catch (Exception ignored) {}
+                        emitProgress(file.peerId, rawId, file.name, 0, file.size, false);
+                        JSObject ev = new JSObject();
+                        ev.put("type", "file-failed");
+                        ev.put("peerId", file.peerId);
+                        ev.put("id", rawId);
+                        ev.put("name", file.name);
+                        ev.put("text", file.name + " arrived damaged, so I threw it away. Ask them to send it again.");
+                        ev.put("mine", false);
+                        emit(ev);
+                        return;
+                    }
+                }
                 finishIncoming(peer, rawId);
+                try { socket.getOutputStream().write('K'); socket.getOutputStream().flush(); } catch (Exception ignored) {}
             } else {
                 Log.i(TAG, "stream paused " + file.have + "/" + file.size);
                 pauseOne(id, file);
@@ -1630,12 +1840,20 @@ public final class NexusEngine {
             failOut(peerId, id, name, "Could not read the file");
             return;
         }
+        int damaged = 0;
         for (int attempt = 1; attempt <= 8 && !cancelledOut.contains(id); attempt++) {
             try {
                 streamOnce(peerId, id, uri, name, mime, size);
                 return;
+            } catch (NoRoom e) {
+                failOut(peerId, id, name, "The other phone doesn't have enough free storage for " + name + " (" + readableSize(size) + "). Ask them to free up some space, then send it again.");
+                return;
             } catch (Exception e) {
                 if (cancelledOut.remove(id)) return;
+                if (e instanceof ChecksumMismatch && ++damaged >= 3) {
+                    failOut(peerId, id, name, name + " kept arriving damaged. Check the Wi-Fi connection and try again.");
+                    return;
+                }
                 Log.i(TAG, "send " + name + " attempt " + attempt + ": " + e.getMessage());
                 JSObject gone = new JSObject();
                 gone.put("type", "file-cancelled");
@@ -1688,6 +1906,7 @@ public final class NexusEngine {
         begin.put("ms", 0);
         begin.put("from", myId);
         begin.put("stream", true);
+        begin.put("sum", true);
         begin.put("token", token);
         long have;
         try {
@@ -1696,6 +1915,7 @@ public final class NexusEngine {
         } finally {
             offsetWait.remove(id);
         }
+        if (have == -2) throw new NoRoom();
         if (have < 0 || have > size) have = 0;
         holdWake(true);
         Socket socket = new Socket();
@@ -1713,18 +1933,22 @@ public final class NexusEngine {
             long lastEmit = 0;
             try (InputStream in = app.getContentResolver().openInputStream(uri)) {
                 if (in == null) throw new java.io.IOException("Unreadable");
+                byte[] buf = new byte[STREAM_BUF];
+                java.security.MessageDigest digest = java.security.MessageDigest.getInstance("SHA-256");
+                // Resuming: the checksum covers the whole file, so read (not skip) the part the other phone already has.
                 long skip = have;
                 while (skip > 0) {
-                    long k = in.skip(skip);
-                    if (k <= 0) { if (in.read() < 0) throw new java.io.IOException("Source shorter"); k = 1; }
+                    int k = in.read(buf, 0, (int) Math.min(buf.length, skip));
+                    if (k < 0) throw new java.io.IOException("Source shorter");
+                    digest.update(buf, 0, k);
                     skip -= k;
                 }
-                byte[] buf = new byte[STREAM_BUF];
                 while (sent < size) {
                     if (cancelledOut.contains(id)) throw new java.io.IOException("Cancelled");
                     int n = in.read(buf, 0, (int) Math.min(buf.length, size - sent));
                     if (n < 0) break;
                     os.write(buf, 0, n);
+                    digest.update(buf, 0, n);
                     sent += n;
                     long now = System.currentTimeMillis();
                     if (now - lastEmit > 250) {
@@ -1732,15 +1956,18 @@ public final class NexusEngine {
                         emitProgress(peerId, id, name, sent, size, true);
                     }
                 }
+                if (sent != size) throw new java.io.IOException("Source ended early");
+                os.write(digest.digest());
             }
             os.flush();
-            if (sent != size) throw new java.io.IOException("Source ended early");
             emitProgress(peerId, id, name, sent, size, true);
             socket.shutdownOutput();
             // The receiver closes once the file is saved; wait for that before calling it sent.
             InputStream back = socket.getInputStream();
-            socket.setSoTimeout(120_000);
+            socket.setSoTimeout(300_000);
+            int status = back.read();
             while (back.read() >= 0) { /* drain */ }
+            if (status == 'X') throw new ChecksumMismatch();
         } finally {
             outStreams.remove(id);
             try { socket.close(); } catch (Exception ignored) {}
@@ -1868,6 +2095,18 @@ public final class NexusEngine {
         return new java.io.PrintWriter(new java.io.OutputStreamWriter(socket.getOutputStream(), StandardCharsets.UTF_8), false);
     }
 
+    /** One frame that covers many messages, so opening a busy chat sends a single read receipt. */
+    private static JSONObject batchReceiptJson(List<String> ids, String state) throws Exception {
+        JSONObject msg = new JSONObject();
+        msg.put("type", "receipt");
+        msg.put("state", state);
+        msg.put("id", ids.get(ids.size() - 1));
+        JSONArray all = new JSONArray();
+        for (String id : ids) all.put(id);
+        msg.put("ids", all);
+        return msg;
+    }
+
     private static JSONObject receiptJson(String id, String state) throws Exception {
         JSONObject msg = new JSONObject();
         msg.put("type", "receipt");
@@ -1911,6 +2150,18 @@ public final class NexusEngine {
         } catch (Exception e) {
             Log.w(TAG, "record " + e.getMessage());
         }
+    }
+
+    private static void updateReceipts(String peerId, List<String> ids, String state) {
+        synchronized (history) {
+            for (JSONObject ev : history) {
+                if (!ev.optBoolean("mine") || !peerId.equals(ev.optString("peerId")) || !ids.contains(ev.optString("id"))) continue;
+                if (rank(state) >= rank(ev.optString("receipt", ""))) {
+                    try { ev.put("receipt", state); } catch (Exception ignored) {}
+                }
+            }
+        }
+        saveHistory();
     }
 
     private static void updateReceipt(String peerId, String id, String state) {
@@ -2530,7 +2781,7 @@ public final class NexusEngine {
             if (uri == null) throw new java.io.IOException("Downloads unavailable");
             try (OutputStream os = app.getContentResolver().openOutputStream(uri);
                  InputStream in = new FileInputStream(file.file)) {
-                byte[] buf = new byte[65536];
+                byte[] buf = new byte[STREAM_BUF];
                 int n;
                 while ((n = in.read(buf)) >= 0) if (os != null) os.write(buf, 0, n);
             }
@@ -2545,7 +2796,7 @@ public final class NexusEngine {
         if (!dir.exists()) dir.mkdirs();
         File dest = new File(dir, uniqueName(file.name));
         try (InputStream in = new FileInputStream(file.file); OutputStream os = new FileOutputStream(dest)) {
-            byte[] buf = new byte[65536];
+            byte[] buf = new byte[STREAM_BUF];
             int n;
             while ((n = in.read(buf)) >= 0) os.write(buf, 0, n);
         }
@@ -2612,7 +2863,7 @@ public final class NexusEngine {
             if (wakeLock == null) return;
             if (on) {
                 transfers += 1;
-                if (!wakeLock.isHeld()) wakeLock.acquire(20 * 60 * 1000L);
+                if (!wakeLock.isHeld()) wakeLock.acquire(3 * 60 * 60 * 1000L);
             } else if (transfers > 0) {
                 transfers -= 1;
                 if (transfers == 0 && wakeLock.isHeld()) wakeLock.release();

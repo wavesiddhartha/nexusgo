@@ -58,9 +58,38 @@
   --radius: 20px;
   --shadow: none;
   --ease: cubic-bezier(0.2, 0.7, 0.2, 1);
+
+  /* Colour roles. Text that sits on --ink is --on-ink; text on my bubble is --mine-*. */
+  --on-ink: #ffffff;
+  --mine-soft: rgba(255, 255, 255, 0.88);
+  --mine-dim: rgba(255, 255, 255, 0.38);
+  --mine-chip: rgba(255, 255, 255, 0.18);
+  --mine-link: #8CC2FF;
+  --mine-read: #6CC4FF;
+  --theirs-dim: rgba(13, 13, 13, 0.24);
+  --theirs-chip: rgba(13, 13, 13, 0.07);
+  --veil: rgba(255, 255, 255, 0.92);
+  --card-alt: #F7F7F7;
+  --line-soft: #E8E8E8;
+  --chev: #9A9A9A;
+  --switch-off: #D9D9D9;
+  --mute-fill: #BDBDBD;
+  --chip-mine: #E8F1FD;
+  --chart-3: #C9C9C9;
+  --toast-bg: #000000;
+  --toast-ink: #ffffff;
+  --toast-action: rgba(255, 255, 255, 0.14);
+  --sel: rgba(8, 8, 8, 0.12);
+  --focus-line: rgba(8, 8, 8, 0.20);
+  --shadow-pop: 0 8px 28px rgba(0, 0, 0, 0.08);
+  --scrim: rgba(0, 0, 0, 0.4);
 }
 
 html, html.dark { color-scheme: light; }
+
+/* Borders use the app's line colour instead of Tailwind's default grey. */
+*, ::before, ::after { border-color: var(--line); }
+input, textarea, select { color: var(--ink); caret-color: var(--ink); }
 
 @keyframes nexus-dot {
   0%, 80%, 100% { opacity: 0.25; transform: translateY(0); }
@@ -170,10 +199,10 @@ input, textarea, button, select {
 
 /* ── Input wrapper — subtle focus border, zero box-shadow ─────────────────── */
 .input-wrap                      { transition: border-color 0.18s ease; }
-.input-wrap:focus-within         { border-color: rgba(8,8,8,0.20) !important; }
+.input-wrap:focus-within         { border-color: var(--focus-line) !important; }
 
 /* ── Text selection ────────────────────────────────────────────────────────── */
-::selection     { background: rgba(8,8,8,0.12); color: #080808; }
+::selection     { background: var(--sel); color: var(--ink); }
 
 /* ── Prevent layout shift from scrollbar ──────────────────────────────────── */
 html { overflow-y: scroll; }
@@ -283,15 +312,15 @@ button, input, textarea, select { font-family: inherit; }
 .nx-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 48px; padding: 0 24px; border-radius: 999px; font-family: var(--font-sans), sans-serif; font-size: 15px; font-weight: 600; letter-spacing: -0.005em; text-transform: none; transition: background-color 150ms ease, opacity 150ms ease, color 150ms ease; -webkit-tap-highlight-color: transparent; }
 .nx-btn:disabled { opacity: 0.5; }
 .nx-btn-sm { height: 44px; padding: 0 18px; font-size: 14px; }
-.nx-btn-primary { background: #000; color: #fff; }
-.nx-btn-primary:active:not(:disabled) { background: #333; }
-.nx-btn-secondary { background: var(--fill); color: #000; border: 0; }
+.nx-btn-primary { background: var(--ink); color: var(--on-ink); }
+.nx-btn-primary:active:not(:disabled) { background: var(--primary-press); }
+.nx-btn-secondary { background: var(--fill); color: var(--ink); border: 0; }
 /* Destructive: red, the one strong colour, only on the action that destroys something. */
 .nx-btn-danger { background: var(--danger); color: #fff; }
 .nx-btn-danger:active:not(:disabled) { background: #B42318; }
 .nx-danger { color: var(--danger) !important; }
 .nx-btn-secondary:active:not(:disabled) { background: var(--fill-strong); }
-.nx-btn-ghost { background: transparent; color: #000; text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
+.nx-btn-ghost { background: transparent; color: var(--ink); text-decoration: underline; text-underline-offset: 4px; text-decoration-thickness: 1px; }
 .nx-link { background: transparent; color: var(--link); text-decoration: none; }
 .nx-btn-ghost:active:not(:disabled), .nx-link:active { opacity: 0.5; }
 .nx-link { font-family: var(--font-sans), sans-serif; font-size: 14px; font-weight: 500; letter-spacing: 0; text-transform: none; }
@@ -321,3 +350,17 @@ input, textarea, [contenteditable="true"], dialog input, dialog textarea { -webk
 .nx-hit, .nx-hit-y { position: relative; }
 .nx-hit::after { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); }
 .nx-hit-y::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: max(100%, 44px); transform: translateY(-50%); }
+
+/* ── Feel: instant taps, contained scrolling, compositor-only motion ───────────────────────── */
+/* No 300 ms tap delay and no double-tap zoom: taps fire at once, panning still works. */
+html, body, button, a, input, textarea, label, summary, [role="button"], [role="tab"], [role="radio"], [role="switch"] { touch-action: manipulation; }
+/* A scroller never hands its overscroll to the page, so a fling at the end doesn't tug the whole screen. */
+.overflow-y-auto, .overflow-auto { overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+html, body { overscroll-behavior: none; }
+/* Press feedback lands on the very frame of the touch (no transition on the way in); controls that
+   already draw their own pressed state (active: utilities) keep it. */
+button:not(:disabled):not([class*="active:"]):not(.nx-btn):active, [role="button"]:not([class*="active:"]):active { opacity: 0.6; transition: none; }
+.nx-btn:not(:disabled):active { transform: scale(0.97); transition: transform 60ms linear, background-color 150ms ease; }
+/* Sheets slide on the compositor; telling the browser early keeps the first frame from hitching. */
+.astryx-bottom-sheet { will-change: transform; backface-visibility: hidden; }
+img { -webkit-user-drag: none; }

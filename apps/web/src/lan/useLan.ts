@@ -43,6 +43,9 @@ export interface LanEvent {
   /** Deleted for everyone: shown as a light "Message deleted" placeholder. */
   deleted?: boolean;
   everyone?: boolean;
+  /** Text edited after sending; shown as a small "Edited" label next to the time. */
+  edited?: boolean;
+  editedAt?: number;
 }
 
 export interface LanFile {
@@ -67,9 +70,14 @@ export interface LanMessage {
   /** Deleted for everyone: shown as a light "Message deleted" placeholder. */
   deleted?: boolean;
   everyone?: boolean;
+  /** Text edited after sending; shown as a small "Edited" label next to the time. */
+  edited?: boolean;
+  editedAt?: number;
 }
 export interface LanTransfer {
   id: string; peerId: string; name: string; sent: number; size: number; t0: number; mine: boolean;
+  /** Smoothed bytes per second, and when/where it was last sampled. */
+  speed?: number; at?: number; from?: number;
 }
 
 const UI_URL = 'ws://127.0.0.1:49720';
@@ -128,6 +136,8 @@ type NativeLan = {
   clearCache(): Promise<void>;
   share(opts: { id?: string; text?: string }): Promise<void>;
   openFile(opts: { id: string }): Promise<void>;
+  editMessage(opts: { peerId: string; id: string; text: string }): Promise<void>;
+  saveToDevice(opts: { id: string }): Promise<{ where: 'Photos' | 'Downloads'; name: string }>;
   addListener(event: 'lan', cb: (ev: LanEvent) => void): Promise<PluginListenerHandle>;
 };
 
@@ -231,18 +241,34 @@ export function useLan() {
     }
     if (ev.type === 'file-progress' && ev.peerId) {
       const id = ev.id || `down-${ev.peerId}`;
-      setTransfers(prev => ({
-        ...prev,
-        [id]: {
-          id,
-          peerId: ev.peerId!,
-          name: ev.name || prev[id]?.name || 'file',
-          sent: ev.sent || 0,
-          size: ev.size || prev[id]?.size || 0,
-          t0: prev[id]?.t0 || Date.now(),
-          mine: !!ev.mine,
-        },
-      }));
+      setTransfers(prev => {
+        const old = prev[id];
+        const now = Date.now();
+        const sent = ev.sent || 0;
+        // Speed is measured between updates and smoothed, so a resumed file or a pause doesn't skew the estimate.
+        let speed = old?.speed || 0;
+        let at = old?.at ?? now;
+        let from = old?.from ?? sent;
+        if (old && now - at >= 400 && sent >= from) {
+          const instant = ((sent - from) * 1000) / (now - at);
+          speed = speed ? speed * 0.7 + instant * 0.3 : instant;
+          at = now;
+          from = sent;
+        }
+        return {
+          ...prev,
+          [id]: {
+            id,
+            peerId: ev.peerId!,
+            name: ev.name || old?.name || 'file',
+            sent,
+            size: ev.size || old?.size || 0,
+            t0: old?.t0 || now,
+            mine: !!ev.mine,
+            speed, at, from,
+          },
+        };
+      });
       return;
     }
     if (ev.type === 'system' && ev.peerId && ev.id) {
@@ -264,6 +290,8 @@ export function useLan() {
         reactions: ev.reactions,
         reply: ev.reply && typeof ev.reply === 'object' ? ev.reply : undefined,
         deleted: ev.deleted ? true : undefined,
+        edited: ev.edited ? true : undefined,
+        editedAt: ev.editedAt,
         file: ev.type === 'file' && !ev.deleted ? {
           name: ev.name || 'file',
           mime: ev.mime || 'application/octet-stream',
@@ -285,6 +313,13 @@ export function useLan() {
         });
       }
       listeners.current.forEach(fn => fn(ev));
+      return;
+    }
+    if (ev.type === 'edit' && ev.peerId && ev.id) {
+      setMessages(prev => ({
+        ...prev,
+        [ev.peerId!]: (prev[ev.peerId!] || []).map(item => item.id === ev.id && !item.deleted ? { ...item, text: ev.text, edited: true, editedAt: ev.editedAt } : item),
+      }));
       return;
     }
     if (ev.type === 'react' && ev.peerId && ev.id) {
@@ -444,6 +479,7 @@ export function useLan() {
         ...(payload.avatar !== undefined ? { avatar: String(payload.avatar) } : {}),
       });
       else if (payload.type === 'receipt') await Native.receipt({ peerId: String(payload.peerId), id: String(payload.id) });
+      else if (payload.type === 'edit') await Native.editMessage({ peerId: String(payload.peerId), id: String(payload.id), text: String(payload.text || '') });
       else if (payload.type === 'delete') await Native.deleteMessage({ peerId: String(payload.peerId), id: String(payload.id), everyone: !!payload.everyone });
       return;
     }
@@ -586,6 +622,26 @@ export function useLan() {
     if (native.current && nativeApi.current) void nativeApi.current.deleteMessage({ peerId, id, everyone: false }).catch(() => undefined);
     await sendChat(peerId, msg.text);
   };
+  /** Changes the text of one of my own messages in place; the other phone gets the edit (queued if it is away). */
+  const editMessage = async (peerId: string, id: string, text: string) => {
+    const clean = text.trim();
+    const msg = (messagesRef.current[peerId] || []).find(item => item.id === id);
+    if (!clean || !msg || !msg.mine || msg.deleted || msg.kind === 'file' || clean === msg.text) return;
+    const previous = { text: msg.text, edited: msg.edited, editedAt: msg.editedAt };
+    const apply = (patch: Partial<LanMessage>) => setMessages(prev => ({ ...prev, [peerId]: (prev[peerId] || []).map(item => item.id === id ? { ...item, ...patch } : item) }));
+    apply({ text: clean, edited: true, editedAt: Date.now() });
+    try {
+      await sendRaw({ type: 'edit', peerId, id, text: clean });
+    } catch (err) {
+      apply(previous);
+      throw err;
+    }
+  };
+  /** Saves another copy of a received file to Downloads or the gallery, at full quality. */
+  const saveToDevice = async (id: string): Promise<'Photos' | 'Downloads'> => {
+    if (native.current && nativeApi.current) return (await nativeApi.current.saveToDevice({ id })).where;
+    throw new Error('Saving needs the NexusGo app on your phone');
+  };
   const sendTyping = (peerId: string, on: boolean) => sendRaw({ type: 'typing', peerId, on });
   const watch = (peerId: string | null) => {
     if (peerId) markReadLocal(peerId);
@@ -719,7 +775,7 @@ export function useLan() {
   return {
     me, peers: peers.filter(peer => !blockedIds.includes(peer.id)), blockedPeers: peers.filter(peer => blockedIds.includes(peer.id)), blockedIds, messages, ready, started, demo, transfers, typing, nativeFiles,
     waiting: [...waiting, ...Object.values(nativeWaiting)],
-    rename, sendChat, pickFile, retryMessage, sendTyping, sendFile, cancelTransfer, sendReact, sendAbout, sendAvatar, sendReceipt, deleteMessage, undoDelete, openFile, clearChat, unblock, setMute, storage, clearCache, share,
+    rename, sendChat, pickFile, retryMessage, sendTyping, sendFile, cancelTransfer, sendReact, sendAbout, sendAvatar, sendReceipt, deleteMessage, undoDelete, openFile, editMessage, saveToDevice, clearChat, unblock, setMute, storage, clearCache, share,
     requestNotifications, eraseLocal, subscribe, watch, block, localNetworkAllowed,
     settings, setSound, previewSound, setAlerts, setPeerAlerts, nudge, dismissAlert, isNative: () => native.current,
   };

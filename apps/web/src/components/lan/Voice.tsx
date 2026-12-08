@@ -200,7 +200,7 @@ export function VoiceRecorder({ restore, onSend, onDiscard, onError }: {
       </button>
       <div className="flex h-11 min-w-0 flex-1 items-center gap-2.5 rounded-full pl-3 pr-4" style={{ background: 'var(--fill)' }}>
         {phase === 'preview'
-          ? <button type="button" aria-label={playing ? 'Pause' : 'Play'} onClick={toggle} className="nexus-press -ml-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full" style={{ background: 'var(--ink)', color: '#fff' }}>
+          ? <button type="button" aria-label={playing ? 'Pause' : 'Play'} onClick={toggle} className="nexus-press -ml-1 flex h-8 w-8 shrink-0 items-center justify-center rounded-full" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
               <Icon name={playing ? 'pause' : 'play'} size={14} style={playing ? undefined : { marginLeft: 2 }} />
             </button>
           : <span className="nx-rec-dot ml-1 h-2.5 w-2.5 shrink-0 rounded-full" style={{ background: 'var(--danger)' }} aria-hidden />}
@@ -208,7 +208,7 @@ export function VoiceRecorder({ restore, onSend, onDiscard, onError }: {
           {formatVoice(phase === 'preview' && clip && pos > 0 ? pos * clip.ms : elapsed)}
         </span>
         <div ref={wave} className="flex min-w-0 flex-1 touch-none items-center justify-end overflow-hidden" {...(phase === 'preview' ? scrub : {})}>
-          <Bars levels={shown} progress={phase === 'preview' ? pos : 1} color="var(--ink)" dim={phase === 'preview' ? '#BDBDBD' : 'var(--ink)'} height={24} />
+          <Bars levels={shown} progress={phase === 'preview' ? pos : 1} color="var(--ink)" dim={phase === 'preview' ? 'var(--mute-fill)' : 'var(--ink)'} height={24} />
         </div>
       </div>
       {phase !== 'preview' && (
@@ -216,7 +216,7 @@ export function VoiceRecorder({ restore, onSend, onDiscard, onError }: {
           <Icon name="pause" size={22} />
         </button>
       )}
-      <button type="button" aria-label="Send voice note" onClick={() => stop('send')} disabled={phase === 'starting'} className="nexus-pop flex h-11 w-11 shrink-0 items-center justify-center rounded-full disabled:opacity-40" style={{ background: 'var(--ink)', color: '#fff' }}>
+      <button type="button" aria-label="Send voice note" onClick={() => stop('send')} disabled={phase === 'starting'} className="nexus-pop flex h-11 w-11 shrink-0 items-center justify-center rounded-full disabled:opacity-40" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}>
         <Icon name="arrow-up" size={22} />
       </button>
     </div>
@@ -274,8 +274,8 @@ export function VoiceNote({ file, mine }: { file: LanFile; mine: boolean }) {
   const src = file.href || (file.data ? `data:${file.mime};base64,${file.data}` : '');
   const levels = useWaveform(src, `${file.name}${file.size || 0}${file.ms || 0}`, 30);
   const total = file.ms || 0;
-  const ink = mine ? '#ffffff' : 'var(--ink)';
-  const dim = mine ? 'rgba(255,255,255,0.38)' : 'rgba(13,13,13,0.24)';
+  const ink = mine ? 'var(--mine-ink)' : 'var(--ink)';
+  const dim = mine ? 'var(--mine-dim)' : 'var(--theirs-dim)';
   const scrub = useScrub(fraction => {
     const node = audio.current;
     if (!node) return;
@@ -296,7 +296,7 @@ export function VoiceNote({ file, mine }: { file: LanFile; mine: boolean }) {
         onTimeUpdate={event => { const node = event.currentTarget; const length = Number.isFinite(node.duration) && node.duration ? node.duration : total / 1000; if (length) setPos(node.currentTime / length); }} />}
       <span role="button" tabIndex={0} aria-label={playing ? 'Pause voice note' : 'Play voice note'} onClick={toggle}
         className="nexus-press nx-hit flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
-        style={{ background: mine ? '#ffffff' : 'var(--ink)', color: mine ? 'var(--ink)' : '#ffffff', opacity: src ? 1 : 0.4 }}>
+        style={{ background: mine ? 'var(--mine-ink)' : 'var(--ink)', color: mine ? 'var(--mine)' : 'var(--on-ink)', opacity: src ? 1 : 0.4 }}>
         <Icon name={playing ? 'pause' : 'play'} size={15} style={playing ? undefined : { marginLeft: 2 }} />
       </span>
       <span className="flex min-w-0 flex-1 flex-col gap-1">
@@ -304,14 +304,14 @@ export function VoiceNote({ file, mine }: { file: LanFile; mine: boolean }) {
           <Bars levels={levels} progress={pos} color={ink} dim={dim} height={22} />
         </span>
         <span className="flex items-center justify-between">
-          <span className="text-[12px] font-medium" style={{ color: mine ? 'rgba(255,255,255,0.8)' : 'var(--ink-soft)', fontVariantNumeric: 'tabular-nums' }}>
+          <span className="text-[12px] font-medium" style={{ color: mine ? 'var(--mine-soft)' : 'var(--ink-soft)', fontVariantNumeric: 'tabular-nums' }}>
             {formatVoice(playing || pos > 0 ? pos * total : total)}
           </span>
         </span>
       </span>
       <span role="button" tabIndex={0} aria-label={`Playback speed ${speed}x`} onClick={() => setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length])}
         className="nexus-press nx-hit flex h-6 min-w-[38px] shrink-0 items-center justify-center rounded-full px-2 text-[12px] font-semibold"
-        style={{ background: mine ? 'rgba(255,255,255,0.18)' : 'rgba(13,13,13,0.07)', color: ink, fontVariantNumeric: 'tabular-nums' }}>
+        style={{ background: mine ? 'var(--mine-chip)' : 'var(--theirs-chip)', color: ink, fontVariantNumeric: 'tabular-nums' }}>
         {speed}×
       </span>
     </span>

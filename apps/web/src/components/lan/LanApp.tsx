@@ -14,6 +14,8 @@ import { VoiceNote, VoiceRecorder, formatVoice, type VoiceClip } from '@/compone
 import { Avatar, AVATAR_COLORS, AVATAR_COLOR_KEYS, AVATAR_EMOJI, avatarKey, initialsOf, parseAvatar, type AvatarPick } from '@/components/lan/Avatar';
 import { CoachMark, useTip } from '@/components/lan/Coach';
 import { Icon, type IconName } from '@/components/lan/Icon';
+import { useChatBg, BACKGROUNDS, type BgId } from '@/lan/chatbg';
+import { ChatBg, ChatBgPicker } from '@/components/lan/ChatBg';
 import { AstryxRoot, Sheet, SheetAction, SheetGroup, warmSheets } from '@/components/lan/Sheet';
 import { CONTACT } from '@/legal/copy';
 import type { LegalKind } from '@/components/lan/LegalScreen';
@@ -21,6 +23,7 @@ import { playReceivedSound, playSentSound } from '@/lib/sounds';
 
 type Tab = 'chats' | 'files' | 'you';
 
+const ImageViewer = lazy(() => import('@/components/lan/ImageViewer'));
 /** Bundled message tones (res/raw/tone_*.wav, original synthesized audio) plus the phone's default. */
 const SOUND_LABELS: Record<string, string> = { default: 'Phone default', pebble: 'Pebble', bloom: 'Bloom', chirp: 'Chirp', marimba: 'Marimba', bubble: 'Bubble' };
 /** Alerts can be sent once per 30 s per person; the engine enforces the same window. */
@@ -33,6 +36,7 @@ const GROUP_MS = 3 * 60_000;
 const WINDOW = 80;
 
 export function LanApp() {
+  useChatBg(); // decodes the chosen background while the chat list shows
   return <AstryxRoot><LanAppInner /></AstryxRoot>;
 }
 
@@ -182,6 +186,11 @@ function LanAppInner() {
     return () => { live = false; document.removeEventListener('visibilitychange', onVisible); };
   }, [intro, lan.started]);
 
+  /** Saves another copy of a received file to Downloads or the gallery; every tap makes a new one. */
+  function saveFile(id: string) {
+    void lan.saveToDevice(id).then(where => toast(`Saved to ${where}`)).catch(err => toast.error(err instanceof Error ? err.message : 'Could not save the file'));
+  }
+
   function openFile(id: string) {
     void lan.openFile(id).catch(err => toast.error(err instanceof Error ? err.message : 'Could not open the file'));
   }
@@ -216,6 +225,8 @@ function LanAppInner() {
             onRetry={id => void lan.retryMessage(openPeer.id, id).catch(() => undefined)}
             onReact={(id, emoji) => void lan.sendReact(openPeer.id, id, emoji).catch(err => toast.error(err instanceof Error ? err.message : 'Could not react'))}
             onOpenFile={openFile}
+            onEdit={(id, text) => void lan.editMessage(openPeer.id, id, text).catch(err => toast.error(err instanceof Error ? err.message : 'Could not edit the message'))}
+            onSaveFile={saveFile}
             myId={lan.me?.id || ''}
             onNudge={() => void sendNudge(openPeer)}
             nudgeWait={Math.max(0, Math.ceil(((nudgedAt[openPeer.id] || 0) + NUDGE_MS - now) / 1000))}
@@ -258,7 +269,7 @@ function LanAppInner() {
             onErase={() => lan.eraseLocal().then(() => toast('Deleted on this phone')).catch(err => toast.error(err instanceof Error ? err.message : 'Could not delete'))}
           />
         ) : tab === 'files' ? (
-          <FilesView messages={lan.messages} peers={lan.peers} transfers={Object.values(lan.transfers)} now={now} onCancel={id => lan.cancelTransfer(id)} onOpen={id => { setTab('chats'); setOpenId(id); }} onOpenFile={openFile}
+          <FilesView messages={lan.messages} peers={lan.peers} transfers={Object.values(lan.transfers)} now={now} onCancel={id => lan.cancelTransfer(id)} onOpen={id => { setTab('chats'); setOpenId(id); }} onOpenFile={openFile} onSaveFile={saveFile}
             onDelete={(peerId, id, everyone) => { lan.deleteMessage(peerId, id, everyone); toast('Deleted', { id: 'deleted', duration: UNDO_MS - 500, action: { label: 'Undo', onClick: () => lan.undoDelete(id) } }); }}
             onShare={target => void lan.share(target).catch(err => toast.error(err instanceof Error ? err.message : 'Could not share'))} />
         ) : (
@@ -487,7 +498,7 @@ const ChatRow = memo(function ChatRow({ peer, last, unread, online, typingNow, h
                   </span>
                   <span className="flex shrink-0 items-center gap-1.5">
                     {pinned && <Icon name="pin" size={14} style={{ color: 'var(--ink-faint)', transform: 'rotate(45deg)' }} label="Pinned" />}
-                    {unread > 0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[12px] font-semibold tabular-nums" style={{ background: isMuted ? '#BDBDBD' : 'var(--badge)', color: '#ffffff' }}>{unread > 99 ? '99+' : unread}</span>}
+                    {unread > 0 && <span className="flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[12px] font-semibold tabular-nums" style={{ background: isMuted ? 'var(--mute-fill)' : 'var(--badge)', color: '#ffffff' }}>{unread > 99 ? '99+' : unread}</span>}
                   </span>
                 </span>
               </span>
@@ -509,12 +520,12 @@ function FilterPills<T extends string>({ label, value, onChange, items, classNam
         return (
           <button key={item.value} type="button" role="tab" aria-selected={on} onClick={() => onChange(item.value)}
             className="nexus-press nx-hit-y flex h-9 shrink-0 items-center gap-2 rounded-full pl-3 pr-3.5 text-[14px] font-medium"
-            style={{ background: on ? 'var(--ink)' : 'var(--fill)', color: on ? '#ffffff' : 'var(--ink)', transition: 'background-color 200ms var(--ease), color 200ms var(--ease)' }}>
+            style={{ background: on ? 'var(--ink)' : 'var(--fill)', color: on ? 'var(--on-ink)' : 'var(--ink)', transition: 'background-color 200ms var(--ease), color 200ms var(--ease)' }}>
             <Icon name={item.icon} size={16} />
             <span>{item.label}</span>
             {!!item.badge && (
               <span className="flex h-[18px] min-w-[18px] items-center justify-center rounded-full px-1 text-[11px] font-semibold tabular-nums"
-                style={{ background: on ? '#ffffff' : 'var(--badge)', color: on ? 'var(--ink)' : '#ffffff', transition: 'background-color 200ms var(--ease), color 200ms var(--ease)' }}>
+                style={{ background: on ? 'var(--on-ink)' : 'var(--badge)', color: on ? 'var(--ink)' : '#ffffff', transition: 'background-color 200ms var(--ease), color 200ms var(--ease)' }}>
                 {item.badge > 99 ? '99+' : item.badge}
               </span>
             )}
@@ -560,7 +571,7 @@ function ReactArt() {
       </div>
       <span className="relative self-start border px-3.5 py-2.5 text-[16px]" style={{ borderColor: 'var(--bubble-line)' }}>
         Dinner is ready.
-        <span className="absolute -bottom-3 right-2 flex h-6 min-w-6 items-center justify-center rounded-full bg-white px-1 text-[13px]" style={{ border: '1px solid var(--line)' }}>❤️</span>
+        <span className="absolute -bottom-3 right-2 flex h-6 min-w-6 items-center justify-center rounded-full px-1 text-[13px]" style={{ background: 'var(--surface)', border: '1px solid var(--line)' }}>❤️</span>
       </span>
     </div>
   );
@@ -595,9 +606,11 @@ function WifiPill({ ready, count }: { ready: boolean; count: number }) {
 /* ── Chat ───────────────────────────────────────────────────────────────── */
 
 function ChatView({
-  peer, messages, typing, transfers, waiting, now, onBack, onSend, onTyping, onFile, onCancel, onDelete, onRetry, onReact, onOpenFile, onPick, myId, onBlock,
+  peer, messages, typing, transfers, waiting, now, onBack, onSend, onTyping, onFile, onCancel, onDelete, onRetry, onReact, onOpenFile, onEdit, onSaveFile, onPick, myId, onBlock,
   onNudge, nudgeWait, peerAlerts, onPeerAlerts,
 }: {
+  onEdit: (id: string, text: string) => void;
+  onSaveFile: (id: string) => void;
   onNudge: () => void;
   nudgeWait: number;
   peerAlerts: boolean;
@@ -621,7 +634,7 @@ function ChatView({
   myId: string;
   onBlock: () => void;
 }) {
-  const [peerMenu, setPeerMenu] = useState<'menu' | 'confirm' | null>(null);
+  const [peerMenu, setPeerMenu] = useState<'menu' | 'confirm' | 'bg' | null>(null);
   const [attach, setAttach] = useState(false);
   const [searching, setSearching] = useState(false);
   const [query, setQuery] = useState('');
@@ -630,6 +643,10 @@ function ChatView({
   const [menu, setMenuState] = useState<{ msg: LanMessage; rect: DOMRect } | null>(null);
   const [info, setInfo] = useState<LanMessage | null>(null);
   const [replyTo, setReplyTo] = useState<LanMessage | null>(null);
+  /** The message whose text is being changed in the composer. */
+  const [editing, setEditing] = useState<LanMessage | null>(null);
+  const [viewer, setViewer] = useState<LanMessage | null>(null);
+  const bg = useChatBg(peer.id);
   const [confirmDelete, setConfirmDelete] = useState<LanMessage[] | null>(null);
   const [recent, setRecent] = useState<string[]>([]);
   useEffect(() => { setRecent(loadRecent()); }, []);
@@ -751,9 +768,26 @@ function ChatView({
     else (kind === 'media' ? photoRef : fileRef).current?.click();
   }
 
+  function startEdit(msg: LanMessage) {
+    setReplyTo(null);
+    setEditing(msg);
+    setText(msg.text || '');
+    window.setTimeout(() => { inputRef.current?.focus(); const end = (msg.text || '').length; inputRef.current?.setSelectionRange(end, end); }, 60);
+  }
+
+  function cancelEdit() { setEditing(null); setText(''); onTyping(false); }
+
   function submit() {
     const value = text.trim();
     if (!value) return;
+    if (editing) {
+      const target = editing;
+      setEditing(null);
+      setText('');
+      onTyping(false);
+      if (value !== target.text) onEdit(target.id, value);
+      return;
+    }
     setText('');
     onTyping(false);
     const reply = replyTo ? { id: replyTo.id, text: snippetOf(replyTo), from: replyTo.mine ? myId : peer.id } : undefined;
@@ -815,10 +849,17 @@ function ChatView({
         <SheetGroup>
           <SheetAction icon="notifications" label={nudgeWait > 0 ? `Alert again in ${nudgeWait}s` : `Alert ${peer.name}`} disabled={!linked || nudgeWait > 0} onClick={() => { setPeerMenu(null); onNudge(); }} />
           <SheetAction icon="search" label="Search in chat" onClick={() => { setPeerMenu(null); setSearching(true); }} />
+          <SheetAction icon="images" label="Chat background" onClick={() => setPeerMenu('bg')} />
           <ToggleRow icon="notifications" label={`Alerts from ${peer.name}`} on={peerAlerts} onChange={onPeerAlerts} flush />
           <SheetAction icon="ban" label={`Block ${peer.name}`} danger onClick={() => setPeerMenu('confirm')} />
           <SheetAction icon="flag" label={`Report ${peer.name}`} danger last onClick={() => { setPeerMenu(null); window.location.href = reportHref; }} />
         </SheetGroup>
+      </Sheet>
+      <Sheet open={peerMenu === 'bg'} onClose={() => setPeerMenu(null)} label="Chat background">
+        <p className="pt-2 text-[20px]" style={SERIF}>Chat background</p>
+        <p className="pt-1 text-[14px]" style={{ color: 'var(--ink-soft)' }}>Only for your chat with {peer.name}.</p>
+        <ChatBgPicker value={bg.id} onPick={id => bg.setChat(peer.id, id)} />
+        {bg.override && <button type="button" onClick={() => bg.setChat(peer.id, null)} className="nx-btn nx-btn-secondary mt-4 w-full">Use my default</button>}
       </Sheet>
       <Sheet open={peerMenu === 'confirm'} onClose={() => setPeerMenu(null)} label={`Block ${peer.name}`}>
         <p className="pt-2 text-[20px]" style={SERIF}>Block {peer.name}</p>
@@ -834,7 +875,9 @@ function ChatView({
           <SheetAction icon="document" label="File" last onClick={() => pick('any')} />
         </SheetGroup>
       </Sheet>
-      <div ref={scroller} onScroll={onScroll} className="relative flex-1 overflow-y-auto px-5 pb-4 pt-2" style={{ background: 'var(--chat-bg)' }}>
+      <div className="relative min-h-0 flex-1">
+      <ChatBg id={bg.id} />
+      <div ref={scroller} onScroll={onScroll} className="absolute inset-0 overflow-y-auto px-5 pb-4 pt-2">
         {offset > 0 && (
           <div className="flex justify-center pb-2 pt-1">
             <button type="button" onClick={showEarlier} className="nx-btn nx-btn-secondary nx-btn-sm">Earlier messages</button>
@@ -864,7 +907,7 @@ function ChatView({
           const radius = msg.mine
             ? `${R}px ${joinsPrev ? r : R}px ${joinsNext ? r : R}px ${R}px`
             : `${joinsPrev ? r : R}px ${R}px ${R}px ${joinsNext ? r : R}px`;
-          const showMeta = tail || msg.receipt === 'failed' || msg.receipt === 'queued';
+          const showMeta = tail || msg.receipt === 'failed' || msg.receipt === 'queued' || !!msg.edited;
           const reactions = msg.reactions?.length && !msg.deleted ? groupReactionList(msg.reactions) : [];
           const isSel = !!selected?.includes(msg.id);
           return (
@@ -872,7 +915,7 @@ function ChatView({
               {dayPill}
               {selected && (
                 <span className="absolute left-0 z-10 flex h-6 w-6 items-center justify-center rounded-full" aria-hidden
-                  style={{ bottom: showMeta ? 22 : 4, background: isSel ? 'var(--ink)' : 'var(--surface)', border: isSel ? 'none' : '1.5px solid #BDBDBD', color: '#fff' }}>
+                  style={{ bottom: showMeta ? 22 : 4, background: isSel ? 'var(--ink)' : 'var(--surface)', border: isSel ? 'none' : '1.5px solid var(--mute-fill)', color: 'var(--on-ink)' }}>
                   {isSel && <Icon name="checkmark" size={16} />}
                 </span>
               )}
@@ -902,8 +945,8 @@ function ChatView({
                     {msg.reply && (
                       <span role="link" tabIndex={0} onClick={event => { event.stopPropagation(); jumpTo(msg.reply!.id); }}
                         className="mb-1.5 block max-w-[260px] py-0.5 pl-2.5 text-[16px] font-normal leading-snug"
-                        style={{ borderLeft: `2px solid ${solid ? 'rgba(255,255,255,0.88)' : 'var(--ink)'}`, borderRadius: 2 }}>
-                        <span className="nx-micro block" style={{ color: solid ? '#ffffff' : 'var(--ink)' }}>{msg.reply.from === myId ? 'You' : peer.name}</span>
+                        style={{ borderLeft: `2px solid ${solid ? 'var(--mine-soft)' : 'var(--ink)'}`, borderRadius: 2 }}>
+                        <span className="nx-micro block" style={{ color: solid ? 'var(--mine-ink)' : 'var(--ink)' }}>{msg.reply.from === myId ? 'You' : peer.name}</span>
                         <span className="line-clamp-2 block" style={{ opacity: 0.8 }}>{msg.reply.text}</span>
                       </span>
                     )}
@@ -912,7 +955,7 @@ function ChatView({
                       : msg.file
                       ? (msg.file.mime.startsWith('audio/')
                         ? <VoiceNote file={msg.file} mine={msg.mine} />
-                        : <FileBody file={msg.file} mine={msg.mine} solid={solid} onOpen={() => onOpenFile(msg.id)} />)
+                        : <FileBody file={msg.file} mine={msg.mine} solid={solid} onOpen={() => (msg.file && msg.file.mime.startsWith('image/') && imageSrc(msg.file) ? setViewer(msg) : onOpenFile(msg.id))} />)
                       : <span className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]"><LinkText text={msg.text || ''} mine={msg.mine} /></span>}
                   </button>
                   
@@ -923,7 +966,7 @@ function ChatView({
                           onClick={event => { event.stopPropagation(); if (chipHold.clicked() && !selected) toggleReaction(msg, item.emoji); }}
                           aria-label={`${item.emoji} ${item.who.map(w => (w === 'you' ? 'You' : peer.name)).join(' and ')}${item.mine ? ', tap to remove yours' : ''}`} aria-pressed={item.mine}
                           className="nexus-pop nx-hit-y flex h-[26px] min-w-[36px] items-center justify-center gap-1 rounded-full px-2 text-[14px] leading-none"
-                          style={{ background: item.mine ? '#E8F1FD' : 'var(--surface)', boxShadow: '0 0 0 2px var(--chat-bg, #fff)', border: `1px solid ${item.mine ? 'rgba(11,107,222,0.35)' : 'var(--line)'}` }}>
+                          style={{ background: item.mine ? 'var(--chip-mine)' : 'var(--surface)', boxShadow: '0 0 0 2px var(--chat-bg, #fff)', border: `1px solid ${item.mine ? 'rgba(11,107,222,0.35)' : 'var(--line)'}` }}>
                           <span>{item.emoji}</span>
                           {item.count > 1 && <span className="text-[12px] font-semibold tabular-nums" style={{ color: item.mine ? 'var(--link)' : 'var(--ink)' }}>{item.count}</span>}
                         </button>
@@ -954,6 +997,7 @@ function ChatView({
           </div>
         )}
       </div>
+      </div>
       {!atBottom && (
         <button type="button" aria-label="Scroll to newest" onClick={() => toBottom(true)}
           className="nexus-pop fixed right-5 z-20 flex h-11 w-11 items-center justify-center rounded-full"
@@ -965,6 +1009,12 @@ function ChatView({
       <CoachMark open={reactTip.show && !menu && !peerMenu && !attach} onDone={reactTip.done} title="Hold to react"
         body="Press and hold a message to react, reply, copy or delete it."
         art={<ReactArt />} />
+      {viewer?.file && (
+        <Suspense fallback={null}>
+          <ImageViewer src={imageSrc(viewer.file) || ''} name={viewer.file.name} canSave={!viewer.mine && canOpenFile(viewer.file)}
+            onSave={() => onSaveFile(viewer.id)} onOpen={canOpenFile(viewer.file) ? () => onOpenFile(viewer.id) : undefined} onClose={() => setViewer(null)} />
+        </Suspense>
+      )}
       {menu && (
         <Tapback
           msg={menu.msg}
@@ -975,6 +1025,8 @@ function ChatView({
           onReact={emoji => { toggleReaction(menu.msg, emoji); navigator.vibrate?.(8); }}
           onReply={() => { setReplyTo(menu.msg); setMenu(null); window.setTimeout(() => inputRef.current?.focus(), 60); }}
           onCopy={menu.msg.text ? () => { void navigator.clipboard?.writeText(menu.msg.text || '').then(() => toast('Copied')).catch(() => undefined); setMenu(null); } : undefined}
+          onEdit={menu.msg.mine && !menu.msg.deleted && menu.msg.kind !== 'file' && menu.msg.text ? () => { startEdit(menu.msg); setMenu(null); } : undefined}
+          onSave={!menu.msg.mine && menu.msg.file && canOpenFile(menu.msg.file) ? () => { onSaveFile(menu.msg.id); setMenu(null); } : undefined}
           onInfo={() => { setInfo(menu.msg); setMenu(null); }}
           onOpen={menu.msg.file && canOpenFile(menu.msg.file) ? () => { onOpenFile(menu.msg.id); setMenu(null); } : undefined}
           onRetry={menu.msg.receipt === 'failed' && menu.msg.text ? () => { onRetry(menu.msg.id); setMenu(null); } : undefined}
@@ -1047,6 +1099,16 @@ function ChatView({
           {waiting.map(item => <p key={item.name} className="nx-micro">Waiting to send · {item.name}</p>)}
         </div>
       )}
+      {editing && (
+        <div className="nexus-rise flex items-center gap-2 border-t pl-5 pr-2 py-2" style={{ borderColor: 'var(--line)', background: 'var(--surface)' }}>
+          <Icon name="pencil" size={20} style={{ color: 'var(--ink)' }} />
+          <div className="min-w-0 flex-1 border-l pl-2.5" style={{ borderColor: 'var(--ink)' }}>
+            <p className="nx-micro">Editing message</p>
+            <p className="mt-0.5 truncate text-[14px]" style={{ color: 'var(--ink-soft)' }}>{editing.text}</p>
+          </div>
+          <button type="button" aria-label="Cancel editing" onClick={cancelEdit} className="nexus-press flex h-11 w-11 items-center justify-center" style={{ color: 'var(--ink)' }}><Icon name="close" size={20} /></button>
+        </div>
+      )}
       {replyTo && (
         <div className="nexus-rise flex items-center gap-2 border-t pl-5 pr-2 py-2" style={{ borderColor: 'var(--line)', background: 'var(--surface)' }}>
           <div className="min-w-0 flex-1 border-l pl-2.5" style={{ borderColor: 'var(--ink)' }}>
@@ -1073,7 +1135,7 @@ function ChatView({
             <input ref={inputRef} value={text} onChange={event => changeText(event.target.value)} placeholder="Message" aria-label="Message" enterKeyHint="send"
               className="nx-hand-ph h-11 min-w-0 flex-1 rounded-full px-4 text-[16px] outline-none" style={{ background: 'var(--fill)' }} />
             {hasText
-              ? <button type="submit" aria-label="Send" className="nexus-pop flex h-11 w-11 shrink-0 items-center justify-center rounded-full" style={{ background: 'var(--ink)', color: '#fff' }}><Icon name="arrow-up" size={22} /></button>
+              ? <button type="submit" aria-label="Send" className="nexus-pop flex h-11 w-11 shrink-0 items-center justify-center rounded-full" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}><Icon name="arrow-up" size={22} /></button>
               : <button type="button" aria-label="Record a voice note" onClick={() => setVoice({})} className="nexus-press flex h-11 w-11 shrink-0 items-center justify-center" style={{ color: 'var(--ink)' }}><Icon name="mic" size={22} /></button>}
           </>
         )}
@@ -1096,6 +1158,7 @@ function Tail({ mine, color }: { mine: boolean; color: string }) {
 function Meta({ msg, lifted }: { msg: LanMessage; lifted?: boolean }) {
   return (
     <span className={`nx-micro inline-flex items-center gap-1 px-0.5 leading-none tabular-nums ${lifted ? 'mt-4' : 'mt-1.5'}`} style={{ color: 'var(--ink-faint)' }}>
+      {msg.edited && <span>Edited ·</span>}
       {clock(msg.ts)}
       {msg.mine && <Ticks state={msg.receipt || 'sent'} />}
     </span>
@@ -1122,7 +1185,7 @@ const FILE_EMPTY: Record<FileTab, { icon: IconName; title: string; body: string 
 };
 
 function FilesView({
-  messages, peers, transfers, now, onCancel, onOpen, onOpenFile, onDelete, onShare,
+  messages, peers, transfers, now, onCancel, onOpen, onOpenFile, onSaveFile, onDelete, onShare,
 }: {
   messages: Record<string, LanMessage[]>;
   peers: LanPeer[];
@@ -1131,6 +1194,7 @@ function FilesView({
   onCancel: (id: string) => void;
   onOpen: (id: string) => void;
   onOpenFile: (id: string) => void;
+  onSaveFile: (id: string) => void;
   onDelete: (peerId: string, id: string, everyone: boolean) => void;
   onShare: (target: { id?: string; text?: string }) => void;
 }) {
@@ -1188,7 +1252,7 @@ function FilesView({
             return (
               <button key={item.id} type="button" {...press({ msg: item })} onClick={() => press.clicked() && open(item)} aria-label={`${video ? 'Video' : 'Photo'} from ${item.mine ? 'you' : nameOf(item.peerId)}`}
                 className="relative aspect-square overflow-hidden rounded-[12px] active:opacity-80" style={{ background: 'var(--fill)' }}>
-                {src ? <img src={src} alt="" className="h-full w-full object-cover" /> : <span className="flex h-full w-full items-center justify-center"><Icon name={video ? 'videocam' : 'image'} size={24} /></span>}
+                {src ? <img src={src} alt="" decoding="async" loading="lazy" className="h-full w-full object-cover" /> : <span className="flex h-full w-full items-center justify-center"><Icon name={video ? 'videocam' : 'image'} size={24} /></span>}
                 {video && <span className="absolute bottom-1.5 left-1.5 flex h-6 items-center gap-1 rounded-full px-2 text-[11px] font-semibold text-white" style={{ background: 'rgba(0,0,0,0.55)' }}><Icon name="play" size={16} />{item.file!.ms ? clockOf(item.file!.ms) : 'Video'}</span>}
               </button>
             );
@@ -1245,6 +1309,7 @@ function FilesView({
                 : <SheetAction icon="open" label="Open" onClick={() => { open(menu.msg); setMenu(null); }} />}
               <SheetAction icon="chatbubble" label="Show in chat" onClick={() => { onOpen(menu.msg.peerId); setMenu(null); }} />
               <SheetAction icon="share" label="Share" onClick={() => { onShare(menu.url ? { text: menu.url } : { id: menu.msg.id }); setMenu(null); }} />
+              {!menu.url && !menu.msg.mine && menu.msg.file && canOpenFile(menu.msg.file) && <SheetAction icon="download" label="Save to device" onClick={() => { onSaveFile(menu.msg.id); setMenu(null); }} />}
               {menu.msg.mine && <SheetAction icon="trash" label="Delete for everyone" danger onClick={() => { onDelete(menu.msg.peerId, menu.msg.id, true); setMenu(null); }} />}
               <SheetAction icon="trash" label="Delete for me" danger last onClick={() => { onDelete(menu.msg.peerId, menu.msg.id, false); setMenu(null); }} />
             </SheetGroup>
@@ -1263,22 +1328,21 @@ function SectionLabel({ children }: { children: React.ReactNode }) {
 
 function TransferCard({ transfer, now, onCancel, wide }: { transfer: LanTransfer; now: number; onCancel: () => void; wide?: boolean }) {
   const pct = transfer.size ? Math.min(100, (transfer.sent / transfer.size) * 100) : 0;
-  const seconds = Math.max(0.4, (now - transfer.t0) / 1000);
-  const speed = transfer.sent / seconds;
+  const speed = transfer.speed || 0;
   const left = speed > 0 && transfer.size > transfer.sent ? (transfer.size - transfer.sent) / speed : 0;
   return (
     <div className={`${wide ? 'w-full' : 'w-[78%]'} rounded-[20px] p-3`} style={{ background: 'var(--fill)' }} role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100} aria-label={`${transfer.mine ? 'Sending' : 'Receiving'} ${transfer.name}`}>
       <div className="flex items-center gap-3">
         <span className="relative flex h-11 w-11 shrink-0 items-center justify-center">
           <svg viewBox="0 0 44 44" className="absolute inset-0" aria-hidden>
-            <circle cx="22" cy="22" r="19" fill="#ffffff" stroke="var(--line)" strokeWidth="1" />
+            <circle cx="22" cy="22" r="19" fill="var(--surface)" stroke="var(--line)" strokeWidth="1" />
             <circle cx="22" cy="22" r="19" fill="none" stroke="var(--ink)" strokeWidth="1.5" strokeLinecap="butt" strokeDasharray={`${(pct / 100) * 119.4} 119.4`} transform="rotate(-90 22 22)" style={{ transition: 'stroke-dasharray 0.3s' }} />
           </svg>
           <Icon name={transfer.mine ? 'arrow-up' : 'download'} size={18} style={{ color: 'var(--ink)', position: 'relative' }} />
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[16px]">{transfer.name}</span>
-          <span className="nx-micro mt-1 block tabular-nums" style={{ color: 'var(--faint)' }}>{formatSize(transfer.sent)} of {formatSize(transfer.size)} · {formatSize(speed)}/s{left ? ` · ${formatVoice(left * 1000)} left` : ''}</span>
+          <span className="nx-micro mt-1 block tabular-nums" style={{ color: 'var(--faint)' }}>{formatSize(transfer.sent)} of {formatSize(transfer.size)}{speed > 0 ? ` · ${formatSize(speed)}/s` : ''}{left ? ` · ${formatVoice(left * 1000)} left` : ''}</span>
         </span>
         <button type="button" onClick={onCancel} aria-label="Cancel transfer" className="nexus-press -my-1 flex h-11 w-11 items-center justify-center" style={{ color: 'var(--ink)' }}><Icon name="close" size={18} /></button>
       </div>
@@ -1308,7 +1372,8 @@ function ProfileView({
 }) {
   const [name, setName] = useState(me?.name || '');
   const [confirm, setConfirm] = useState(false);
-  const [sheet, setSheet] = useState<'sound' | 'name' | 'avatar' | 'blocked' | 'storage' | null>(null);
+  const [sheet, setSheet] = useState<'sound' | 'name' | 'avatar' | 'blocked' | 'storage' | 'bg' | null>(null);
+  const chatBg = useChatBg();
   const [store, setStore] = useState<LanStorage | null>(null);
   const [version, setVersion] = useState('');
   useEffect(() => { setName(me?.name || ''); }, [me?.name]);
@@ -1328,7 +1393,7 @@ function ProfileView({
       <div className="flex flex-col items-center px-5 pt-8 text-center">
         <button type="button" onClick={() => setSheet('avatar')} aria-label="Change avatar" className="nexus-press relative">
           <Avatar seed={me?.id || 'nexus'} name={me?.name} choice={me?.avatar} size={104} />
-          <span className="absolute bottom-0.5 right-0.5 flex h-8 w-8 items-center justify-center rounded-full" style={{ background: 'var(--ink)', color: '#fff', boxShadow: '0 0 0 3px var(--surface)' }}><Icon name="pencil" size={16} /></span>
+          <span className="absolute bottom-0.5 right-0.5 flex h-8 w-8 items-center justify-center rounded-full" style={{ background: 'var(--ink)', color: 'var(--on-ink)', boxShadow: '0 0 0 3px var(--bg)' }}><Icon name="pencil" size={16} /></span>
         </button>
         <button type="button" onClick={() => { setName(me?.name || ''); setSheet('name'); }} aria-label="Edit your name" className="mt-3 flex min-h-[44px] items-center gap-1.5 px-3 active:opacity-70">
           <span className="max-w-[260px] truncate text-[24px]" style={SERIF}>{me?.name || '—'}</span>
@@ -1339,6 +1404,9 @@ function ProfileView({
         </button>
       </div>
 
+      <Card label="Chat">
+        <CardRow icon="images" label="Chat background" value={BACKGROUNDS.find(b => b.id === chatBg.global)?.label} onClick={() => setSheet('bg')} last />
+      </Card>
       <Card label="Notifications and sound">
         <CardRow icon="musical-notes" label="Message sound" value={settings ? SOUND_LABELS[settings.sound] || settings.sound : 'Phone app only'} onClick={() => settings ? setSheet('sound') : toast('Sounds are set in the phone app')} />
         <CardRow icon="notifications-off" label="Muted chats" value={muted ? String(muted) : 'None'} onClick={() => toast(muted ? 'Hold a chat in Chats to unmute it' : 'Hold a chat in Chats to mute it')} last />
@@ -1360,7 +1428,7 @@ function ProfileView({
         <CardRow icon="information-circle" label="Your data" onClick={() => onOpen('data')} />
         <div className="flex min-h-[52px] items-center justify-between px-4"><span className="text-[16px]">Version</span><span className="text-[14px] tabular-nums" style={{ color: 'var(--ink-soft)' }}>{version || '—'}</span></div>
       </Card>
-      <div className="mx-5 mt-8 overflow-hidden rounded-[20px]" style={{ background: '#F7F7F7' }}>
+      <div className="mx-5 mt-8 overflow-hidden rounded-[20px]" style={{ background: 'var(--card-alt)' }}>
         <button type="button" onClick={() => setConfirm(true)} className="flex min-h-[52px] w-full items-center justify-center gap-2 text-[16px] font-medium active:bg-[var(--fill)]" style={{ color: 'var(--danger)' }}>
           <Icon name="trash" size={20} />Delete all my data
         </button>
@@ -1373,6 +1441,11 @@ function ProfileView({
         <input value={name} maxLength={24} autoFocus onChange={event => setName(event.target.value)} onKeyDown={event => { if (event.key === 'Enter' && dirty) { void onRename(name.trim()); setSheet(null); } }} aria-label="Name"
           className="mt-5 h-12 w-full rounded-full px-5 text-[17px] outline-none" style={{ background: 'var(--fill)' }} />
         <button type="button" disabled={!dirty} onClick={() => { void onRename(name.trim()); setSheet(null); }} className="nx-btn nx-btn-primary mt-8 w-full">Save</button>
+      </Sheet>
+      <Sheet open={sheet === 'bg'} onClose={() => setSheet(null)} label="Chat background">
+        <p className="pt-2 text-[20px]" style={SERIF}>Chat background</p>
+        <p className="pt-1 text-[14px]" style={{ color: 'var(--ink-soft)' }}>For all your chats. Pick another one for a single chat from its menu.</p>
+        <ChatBgPicker value={chatBg.global} onPick={(id: BgId) => chatBg.setGlobal(id)} />
       </Sheet>
       <Sheet open={sheet === 'sound'} onClose={() => setSheet(null)} label="Message sound">
         <p className="pt-2 text-[20px]" style={SERIF}>Message sound</p>
@@ -1407,11 +1480,11 @@ function ProfileView({
           <div className="mt-4 flex h-2.5 overflow-hidden rounded-full" style={{ background: 'var(--fill)' }} aria-hidden>
             <span style={{ width: `${(store.received / used) * 100}%`, background: 'var(--ink)' }} />
             <span style={{ width: `${(store.history / used) * 100}%`, background: '#8F8F8F' }} />
-            <span style={{ width: `${(store.cache / used) * 100}%`, background: '#C9C9C9' }} />
+            <span style={{ width: `${(store.cache / used) * 100}%`, background: 'var(--chart-3)' }} />
           </div>
         )}
         <SheetGroup>
-          {store && ([['Files, received and sent', store.received, 'var(--ink)'], ['Chats and voice notes', store.history, '#8F8F8F'], ['Cache', store.cache, '#C9C9C9']] as [string, number, string][]).map(([label, bytes, color], index) => (
+          {store && ([['Files, received and sent', store.received, 'var(--ink)'], ['Chats and voice notes', store.history, '#8F8F8F'], ['Cache', store.cache, 'var(--chart-3)']] as [string, number, string][]).map(([label, bytes, color], index) => (
             <div key={label} className={`flex min-h-[52px] items-center gap-3 ${index < 2 ? 'border-b' : ''}`} style={{ borderColor: 'var(--line)' }}>
               <span className="h-2.5 w-2.5 rounded-full" style={{ background: color }} />
               <span className="flex-1 text-[16px]">{label}</span>
@@ -1437,7 +1510,7 @@ function Card({ label, children }: { label: string; children: React.ReactNode })
   return (
     <section className="mt-7 px-5">
       <p className="pb-2 pl-1 text-[13px] font-medium" style={{ color: 'var(--ink-soft)' }}>{label}</p>
-      <div className="overflow-hidden rounded-[20px]" style={{ background: '#F7F7F7' }}>{children}</div>
+      <div className="overflow-hidden rounded-[20px]" style={{ background: 'var(--card-alt)' }}>{children}</div>
     </section>
   );
 }
@@ -1446,11 +1519,11 @@ function CardRow({ icon, label, value, onClick, last }: { icon: IconName; label:
   return (
     <button type="button" onClick={onClick} className="flex min-h-[52px] w-full items-center gap-3 pl-4 text-left active:bg-[var(--fill)]">
       <Icon name={icon} size={20} />
-      <span className={`flex min-h-[52px] min-w-0 flex-1 items-center justify-between gap-3 pr-3 ${last ? '' : 'border-b'}`} style={{ borderColor: '#E8E8E8' }}>
+      <span className={`flex min-h-[52px] min-w-0 flex-1 items-center justify-between gap-3 pr-3 ${last ? '' : 'border-b'}`} style={{ borderColor: 'var(--line-soft)' }}>
         <span className="text-[16px]">{label}</span>
         <span className="flex min-w-0 items-center gap-1">
           {value && <span className="truncate text-[14px]" style={{ color: 'var(--ink-soft)' }}>{value}</span>}
-          <Icon name="chevron-forward" size={16} style={{ color: '#9A9A9A', flexShrink: 0 }} />
+          <Icon name="chevron-forward" size={16} style={{ color: 'var(--chev)', flexShrink: 0 }} />
         </span>
       </span>
     </button>
@@ -1461,10 +1534,10 @@ function CardToggle({ icon, label, on, onChange, disabled }: { icon: IconName; l
   return (
     <button type="button" role="switch" aria-checked={on} disabled={disabled} onClick={() => onChange(!on)} className="flex min-h-[52px] w-full items-center gap-3 pl-4 text-left disabled:opacity-50">
       <Icon name={icon} size={20} />
-      <span className="flex min-h-[52px] flex-1 items-center justify-between border-b pr-4" style={{ borderColor: '#E8E8E8' }}>
+      <span className="flex min-h-[52px] flex-1 items-center justify-between border-b pr-4" style={{ borderColor: 'var(--line-soft)' }}>
         <span className="text-[16px]">{label}</span>
-        <span className="relative h-[28px] w-[48px] shrink-0 rounded-full transition-colors duration-200" style={{ background: on ? 'var(--ink)' : '#D9D9D9' }}>
-          <span className="absolute top-[3px] h-[22px] w-[22px] rounded-full transition-transform duration-200" style={{ left: 3, transform: on ? 'translateX(20px)' : 'none', background: '#fff' }} />
+        <span className="relative h-[28px] w-[48px] shrink-0 rounded-full transition-colors duration-200" style={{ background: on ? 'var(--ink)' : 'var(--switch-off)' }}>
+          <span className="absolute top-[3px] h-[22px] w-[22px] rounded-full transition-transform duration-200" style={{ left: 3, transform: on ? 'translateX(20px)' : 'none', background: on ? 'var(--on-ink)' : '#fff' }} />
         </span>
       </span>
     </button>
@@ -1473,7 +1546,7 @@ function CardToggle({ icon, label, on, onChange, disabled }: { icon: IconName; l
 
 function CardAction({ label, onClick, disabled, last }: { label: string; onClick: () => void; disabled?: boolean; last?: boolean }) {
   return (
-    <button type="button" onClick={onClick} disabled={disabled} className={`flex min-h-[52px] w-full items-center px-4 text-left text-[16px] font-medium active:bg-[var(--fill)] disabled:opacity-40 ${last ? '' : 'border-b'}`} style={{ color: 'var(--link)', borderColor: '#E8E8E8' }}>
+    <button type="button" onClick={onClick} disabled={disabled} className={`flex min-h-[52px] w-full items-center px-4 text-left text-[16px] font-medium active:bg-[var(--fill)] disabled:opacity-40 ${last ? '' : 'border-b'}`} style={{ color: 'var(--link)', borderColor: 'var(--line-soft)' }}>
       {label}
     </button>
   );
@@ -1545,7 +1618,7 @@ function ToggleRow({ icon, tint, label, on, onChange, last, disabled, flush }: {
       <span className={`flex min-h-[56px] flex-1 items-center justify-between ${flush ? '' : 'pr-5'} ${last ? '' : 'border-b'}`} style={{ borderColor: 'var(--line)' }}>
         <span className="nx-row-label" style={{ color: 'var(--ink)' }}>{label}</span>
         <span className="relative h-[28px] w-[48px] shrink-0 rounded-full transition-colors duration-200" style={{ background: on ? 'var(--ink)' : 'var(--fill-strong)' }}>
-          <span className="absolute top-[3px] h-[22px] w-[22px] rounded-full transition-transform duration-200" style={{ left: 3, transform: on ? 'translateX(20px)' : 'none', background: '#fff' }} />
+          <span className="absolute top-[3px] h-[22px] w-[22px] rounded-full transition-transform duration-200" style={{ left: 3, transform: on ? 'translateX(20px)' : 'none', background: on ? 'var(--on-ink)' : '#fff' }} />
         </span>
       </span>
     </button>
@@ -1645,7 +1718,7 @@ function LinkText({ text, mine }: { text: string; mine: boolean }) {
         return (
           <span key={index}>
             <span role="link" tabIndex={0} onClick={event => { event.stopPropagation(); window.open(href, '_blank', 'noopener'); }}
-              style={{ color: mine ? '#8CC2FF' : 'var(--link)' }}>{clean}</span>{tail}
+              style={{ color: mine ? 'var(--mine-link)' : 'var(--link)' }}>{clean}</span>{tail}
           </span>
         );
       })}
@@ -1662,7 +1735,7 @@ function fileIcon(mime: string): IconName {
 
 function FileTile({ file }: { file: NonNullable<LanMessage['file']> }) {
   const src = imageSrc(file);
-  if (src) return <img src={src} alt="" className="h-11 w-11 shrink-0 rounded-[12px] object-cover" />;
+  if (src) return <img src={src} alt="" decoding="async" loading="lazy" width={44} height={44} className="h-11 w-11 shrink-0 rounded-[12px] object-cover" />;
   return (
     <span className="relative flex h-11 w-11 shrink-0 items-center justify-center rounded-[12px]" style={{ background: 'var(--fill)', color: 'var(--ink)' }}>
       <Icon name={fileIcon(file.mime)} size={20} />
@@ -1680,7 +1753,7 @@ function FileBody({ file, mine, solid, onOpen }: { file: NonNullable<LanMessage[
   if (src) {
     return (
       <span className="block" onClick={event => { if (canOpen) { event.stopPropagation(); onOpen(); } }}>
-        <img src={src} alt={file.name} className="block max-h-72 w-full min-w-[190px] max-w-[260px] object-cover" />
+        <img src={src} alt={file.name} decoding="async" loading="lazy" className="block max-h-72 min-h-[120px] w-full min-w-[190px] max-w-[260px] object-cover" style={{ background: 'var(--fill)' }} />
       </span>
     );
   }
@@ -1689,8 +1762,8 @@ function FileBody({ file, mine, solid, onOpen }: { file: NonNullable<LanMessage[
       <FileTile file={file} />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[16px]">{file.name}</span>
-        <span className="nx-micro mt-1 block truncate" style={{ color: solid ? 'rgba(255,255,255,0.88)' : 'var(--ink-soft)' }}>{detail}</span>
-        {canOpen && <span className="nx-link mt-1.5 inline-block" style={{ color: solid ? '#fff' : 'var(--ink)' }}>Open</span>}
+        <span className="nx-micro mt-1 block truncate" style={{ color: solid ? 'var(--mine-soft)' : 'var(--ink-soft)' }}>{detail}</span>
+        {canOpen && <span className="nx-link mt-1.5 inline-block" style={{ color: solid ? 'var(--mine-ink)' : 'var(--ink)' }}>Open</span>}
       </span>
     </span>
   );
@@ -1698,12 +1771,12 @@ function FileBody({ file, mine, solid, onOpen }: { file: NonNullable<LanMessage[
 
 /** WhatsApp-style ticks: clock while sending, one tick sent, two delivered, two in black once read. */
 function Ticks({ state, compact, light }: { state: NonNullable<LanMessage['receipt']>; compact?: boolean; light?: boolean }) {
-  if (state === 'failed') return <span className="inline-flex items-center gap-1" style={{ color: 'var(--ink)', fontWeight: 500 }}><Icon name="alert-circle" size={13} />{compact ? '' : 'Not sent · tap to retry'}</span>;
-  if (state === 'queued') return <span aria-label="Waiting" className="inline-flex" style={{ color: light ? '#fff' : 'var(--faint)' }}><Icon name="time" size={13} /></span>;
-  const color = state === 'read' ? (light ? '#6CC4FF' : 'var(--read)') : light ? 'rgba(255,255,255,0.88)' : 'var(--faint)';
+  if (state === 'failed') return <span className="inline-flex items-center gap-1" style={{ color: 'var(--danger)', fontWeight: 500 }}><Icon name="alert-circle" size={16} weight={2} />{compact ? '' : 'Not sent · tap to retry'}</span>;
+  if (state === 'queued') return <span aria-label="Waiting" className="inline-flex" style={{ color: light ? 'var(--mine-ink)' : 'var(--faint)' }}><Icon name="time" size={16} weight={2} /></span>;
+  const color = state === 'read' ? (light ? 'var(--mine-read)' : 'var(--read)') : light ? 'var(--mine-soft)' : 'var(--faint)';
   return (
     <span aria-label={state === 'sent' ? 'Sent' : state === 'delivered' ? 'Delivered' : 'Read'} title={state} className="inline-flex shrink-0" style={{ color }}>
-      <Icon name={state === 'sent' ? 'checkmark' : 'checkmark-done'} size={compact ? 16 : 15} />
+      <Icon name={state === 'sent' ? 'checkmark' : 'checkmark-done'} size={16} weight={2.2} />
     </span>
   );
 }

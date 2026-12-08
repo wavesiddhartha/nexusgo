@@ -50,6 +50,46 @@ final class HistoryOps {
         }
     }
 
+    /** Longest text an edit may carry (same as a normal chat message). */
+    static final int MAX_EDIT = 8000;
+
+    /**
+     * Edit the text of a plain text message. Only its original sender may edit it: for my own edit the
+     * entry must be mine; for an inbound edit it must belong to peerId and not be mine. Files, voice
+     * notes and deleted messages can't be edited, and an older edit never replaces a newer one.
+     * Returns the new text on success, or null when nothing changed.
+     */
+    static String applyEdit(List<JSONObject> history, String id, String text, String peerId, boolean mine, long editedAt) {
+        JSONObject ev = find(history, id);
+        if (ev == null || ev.optBoolean("deleted")) return null;
+        if (!"chat".equals(ev.optString("type", "chat"))) return null;
+        if (!ev.has("text") || ev.has("mime")) return null;  // files and voice notes carry a mime type (chats carry the sender name too)
+        if (ev.optBoolean("mine") != mine) return null;
+        if (!mine && (peerId == null || !peerId.equals(ev.optString("peerId")))) return null;
+        String clean = text == null ? "" : text.trim();
+        if (clean.isEmpty() || clean.length() > MAX_EDIT) return null;
+        if (ev.optLong("editedAt", 0) > editedAt) return null;
+        if (clean.equals(ev.optString("text"))) return null;
+        try {
+            ev.put("text", clean);
+            ev.put("edited", true);
+            ev.put("editedAt", editedAt);
+            return clean;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    static JSONObject editFrame(String id, String text, String from, long editedAt) throws Exception {
+        JSONObject msg = new JSONObject();
+        msg.put("type", "edit");
+        msg.put("id", id);
+        msg.put("text", text);
+        msg.put("from", from);
+        msg.put("editedAt", editedAt);
+        return msg;
+    }
+
     /**
      * Delete for everyone: the entry stays as a "Message deleted" placeholder with its content stripped.
      * peerId / theirs restrict which entry may be replaced (an inbound delete may only touch the
@@ -145,6 +185,19 @@ final class HistoryOps {
             ev.put("peerId", peerId);
             ev.put("id", id);
             ev.put("emoji", emoji);
+            ev.put("mine", false);
+            return new Inbound(ev, null);
+        }
+        if ("edit".equals(type)) {
+            long at = msg.optLong("editedAt", System.currentTimeMillis());
+            String text = applyEdit(history, id, msg.optString("text", ""), peerId, false, at);
+            if (text == null) return null;
+            JSONObject ev = new JSONObject();
+            ev.put("type", "edit");
+            ev.put("peerId", peerId);
+            ev.put("id", id);
+            ev.put("text", text);
+            ev.put("editedAt", at);
             ev.put("mine", false);
             return new Inbound(ev, null);
         }

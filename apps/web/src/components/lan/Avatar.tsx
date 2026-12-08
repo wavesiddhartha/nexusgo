@@ -62,7 +62,7 @@ export function Avatar({
   const two = letters.length > 1;
   const background = pick ? AVATAR_COLORS[pick.color] : 'var(--fill)';
   return (
-    <span className="relative inline-flex shrink-0 items-center justify-center rounded-full" style={{ width: size, height: size, opacity: dim ? 0.55 : 1, background, color: 'var(--ink)' }} aria-hidden>
+    <span className="relative inline-flex shrink-0 items-center justify-center rounded-full" style={{ width: size, height: size, opacity: dim ? 0.55 : 1, background, color: '#0D0D0D' }} aria-hidden>
       {pick?.emoji != null
         ? <span style={{ fontSize: size * 0.52, lineHeight: 1 }}>{AVATAR_EMOJI[pick.emoji]}</span>
         : <span style={{ fontFamily: 'var(--font-sans), system-ui, sans-serif', fontWeight: 500, fontSize: size * (two ? 0.38 : 0.44), letterSpacing: two ? '-0.01em' : 0, lineHeight: 1, transform: 'translateY(0.04em)' }}>{letters}</span>}

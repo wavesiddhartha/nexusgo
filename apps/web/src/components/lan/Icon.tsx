@@ -31,11 +31,11 @@ export type IconName = keyof typeof ICONS;
 /** Snap to the system sizes: 16 only for tiny inline marks, otherwise 20 or 24. */
 function snap(size: number) { return size <= 16 ? 16 : size <= 21 ? 20 : 24; }
 
-export function Icon({ name, size = 24, className, style, label }: { name: IconName; size?: number; className?: string; style?: React.CSSProperties; label?: string }) {
+export function Icon({ name, size = 24, className, style, label, weight = 1.5 }: { name: IconName; size?: number; className?: string; style?: React.CSSProperties; label?: string; weight?: number }) {
   const Glyph = ICONS[name];
   const px = snap(size);
   return (
-    <Glyph size={px} strokeWidth={1.5} absoluteStrokeWidth={false} className={className} style={style}
+    <Glyph size={px} strokeWidth={weight} absoluteStrokeWidth={false} className={className} style={style}
       role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true} focusable={false} />
   );
 }

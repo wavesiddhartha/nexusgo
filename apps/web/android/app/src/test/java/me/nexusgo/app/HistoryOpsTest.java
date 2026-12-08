@@ -138,4 +138,18 @@ public class HistoryOpsTest {
         assertEquals("content://media/external/downloads/42", res.file);
         assertTrue(HistoryOps.find(h, "i1").getBoolean("deleted"));
     }
+
+    @Test public void editRulesOwnTextOnlyBlankAndLongRejected() throws Exception {
+        JSONObject mineText = msg("mt", "B", true, "chat"); mineText.put("text", "old").put("name", "Me"); h.add(mineText);
+        assertEquals("new", HistoryOps.applyEdit(h, "mt", "  new ", null, true, 10));
+        assertTrue(HistoryOps.find(h, "mt").getBoolean("edited"));
+        assertNull("same text is not an edit", HistoryOps.applyEdit(h, "mt", "new", null, true, 11));
+        assertNull("blank", HistoryOps.applyEdit(h, "mt", "   ", null, true, 12));
+        assertNull("too long", HistoryOps.applyEdit(h, "mt", "x".repeat(HistoryOps.MAX_EDIT + 1), null, true, 13));
+        assertNull("not mine", HistoryOps.applyEdit(h, "t1", "hijack", null, true, 14));
+        assertNull("voice note", HistoryOps.applyEdit(h, "v1", "text", null, true, 15));
+        assertNull("peer edit of someone else's chat", HistoryOps.applyEdit(h, "t1", "x", "C", false, 16));
+        assertEquals("peer edits its own message", "hello", HistoryOps.applyEdit(h, "t1", "hello", "B", false, 17));
+        assertNull("stale", HistoryOps.applyEdit(h, "t1", "older", "B", false, 5));
+    }
 }

@@ -3,7 +3,7 @@ const RECTS: [number, number, number, string][] = [[11,1,10,'#0D0D0D'],[9,2,14,'
 
 export function VinylLogo({ size = 30, className, label }: { size?: number; className?: string; label?: string }) {
   return (
-    <svg viewBox="0 0 32 32" width={size} height={size} shapeRendering="crispEdges" className={className} role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true}>
+    <svg viewBox="0 0 32 32" width={size} height={size} shapeRendering="crispEdges" className={`nx-vinyl ${className || ''}`} role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true}>
       {RECTS.map(([x, y, w, c]) => <rect key={`${x}-${y}`} x={x} y={y} width={w} height={1} fill={c} />)}
     </svg>
   );

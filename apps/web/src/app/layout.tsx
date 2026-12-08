@@ -70,10 +70,10 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           position="bottom-center"
           offset={84}
           toastOptions={{
-            actionButtonStyle: { height: 44, margin: '-10px -4px -10px 8px', padding: '0 14px', borderRadius: 999, background: 'rgba(255,255,255,0.14)', color: '#ffffff', fontWeight: 600, fontSize: 15 },
+            actionButtonStyle: { height: 44, margin: '-10px -4px -10px 8px', padding: '0 14px', borderRadius: 999, background: 'var(--toast-action)', color: 'var(--toast-ink)', fontWeight: 600, fontSize: 15 },
             style: {
-              background:    '#000000',
-              color:         '#ffffff',
+              background:    'var(--toast-bg)',
+              color:         'var(--toast-ink)',
               border:        'none',
               borderRadius:  '999px',
               fontFamily:    'var(--font-sans), Inter, sans-serif',

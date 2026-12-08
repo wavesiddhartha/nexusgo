@@ -48,7 +48,7 @@ export default function EmojiPicker({ open, recent, onClose, onPick }: { open: b
           {groups.map(([name]) => (
             <button key={name} type="button" role="tab" aria-selected={active === name} onClick={() => jump(name)}
               className="h-8 shrink-0 rounded-full px-3 text-[13px] font-medium"
-              style={{ background: active === name ? 'var(--ink)' : 'var(--fill)', color: active === name ? '#fff' : 'var(--ink)' }}>{name}</button>
+              style={{ background: active === name ? 'var(--ink)' : 'var(--fill)', color: active === name ? 'var(--on-ink)' : 'var(--ink)' }}>{name}</button>
           ))}
         </div>
       )}

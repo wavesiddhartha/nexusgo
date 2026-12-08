@@ -158,6 +158,20 @@ public class NexusLanPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void editMessage(PluginCall call) {
+        work(call, () -> NexusEngine.editMessage(call.getString("peerId"), call.getString("id"), call.getString("text", "")));
+    }
+
+    @PluginMethod
+    public void saveToDevice(PluginCall call) {
+        String id = call.getString("id", "");
+        new Thread(() -> {
+            try { call.resolve(NexusEngine.saveToDevice(id)); }
+            catch (Exception e) { call.reject(e.getMessage() == null ? "Could not save the file" : e.getMessage()); }
+        }, "nexus-save").start();
+    }
+
+    @PluginMethod
     public void clearChat(PluginCall call) { work(call, () -> NexusEngine.clearChat(call.getString("peerId", ""))); }
 
     @PluginMethod

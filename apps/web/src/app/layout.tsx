@@ -1,8 +1,6 @@
 import type { Metadata, Viewport } from 'next';
 import localFont from 'next/font/local';
 import { Toaster } from 'sonner';
-import '@astryxdesign/core/astryx.css';
-import '@astryxdesign/theme-neutral/theme.css';
 import './globals.css';
 
 // Vendored SIL OFL files in src/fonts. next/font/google fetches Google at build time
@@ -72,6 +70,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
           position="bottom-center"
           offset={84}
           toastOptions={{
+            actionButtonStyle: { height: 44, margin: '-10px -4px -10px 8px', padding: '0 14px', borderRadius: 999, background: 'rgba(255,255,255,0.14)', color: '#ffffff', fontWeight: 600, fontSize: 15 },
             style: {
               background:    '#000000',
               color:         '#ffffff',

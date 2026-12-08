@@ -282,7 +282,7 @@ button, input, textarea, select { font-family: inherit; }
 /* Buttons: pills. Black fill, soft grey fill, or plain text. */
 .nx-btn { display: inline-flex; align-items: center; justify-content: center; gap: 8px; height: 48px; padding: 0 24px; border-radius: 999px; font-family: var(--font-sans), sans-serif; font-size: 15px; font-weight: 600; letter-spacing: -0.005em; text-transform: none; transition: background-color 150ms ease, opacity 150ms ease, color 150ms ease; -webkit-tap-highlight-color: transparent; }
 .nx-btn:disabled { opacity: 0.5; }
-.nx-btn-sm { height: 40px; padding: 0 18px; font-size: 14px; }
+.nx-btn-sm { height: 44px; padding: 0 18px; font-size: 14px; }
 .nx-btn-primary { background: #000; color: #fff; }
 .nx-btn-primary:active:not(:disabled) { background: #333; }
 .nx-btn-secondary { background: var(--fill); color: #000; border: 0; }
@@ -316,3 +316,8 @@ input, textarea, [contenteditable="true"], dialog input, dialog textarea { -webk
 @keyframes nx-rec { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
 .nx-rec-dot { animation: nx-rec 1.2s ease-in-out infinite; }
 @media (prefers-reduced-motion: reduce) { .nx-rec-dot { animation: none; } }
+
+/* Tap targets: the box can stay small and quiet, the touch area is never under 44px. */
+.nx-hit, .nx-hit-y { position: relative; }
+.nx-hit::after { content: ''; position: absolute; left: 50%; top: 50%; width: max(100%, 44px); height: max(100%, 44px); transform: translate(-50%, -50%); }
+.nx-hit-y::after { content: ''; position: absolute; left: 0; right: 0; top: 50%; height: max(100%, 44px); transform: translateY(-50%); }

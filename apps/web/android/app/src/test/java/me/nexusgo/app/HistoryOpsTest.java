@@ -109,6 +109,19 @@ public class HistoryOpsTest {
         assertNull(HistoryOps.ownedFile(null));
     }
 
+    @Test public void keptCopyOfMySentFileIsOwnedButTheOriginalNeverIs() throws Exception {
+        JSONObject kept = msg("k1", "B", true, "file");
+        kept.put("uri", "file:///data/user/0/me.nexusgo.app/files/sent/ab12cd/report.pdf");
+        h.add(kept);
+        assertEquals("file:///data/user/0/me.nexusgo.app/files/sent/ab12cd/report.pdf", HistoryOps.ownedFile(kept));
+        JSONObject original = msg("k2", "B", true, "file");
+        original.put("uri", "file:///storage/emulated/0/DCIM/IMG_1.jpg");
+        assertNull("a path outside files/sent is the user's original", HistoryOps.ownedFile(original));
+        // delete for me and clear chat hand the kept copy back for removal
+        JSONObject gone = HistoryOps.remove(h, "k1");
+        assertEquals("file:///data/user/0/me.nexusgo.app/files/sent/ab12cd/report.pdf", HistoryOps.ownedFile(gone));
+    }
+
     @Test public void inboundReactFromWrongPeerIsIgnored() throws Exception {
         assertNull(HistoryOps.inbound(h, "C", HistoryOps.reactFrame("t1", "❤️", "C")));
         assertEquals(0, reactions(HistoryOps.find(h, "t1")).length());

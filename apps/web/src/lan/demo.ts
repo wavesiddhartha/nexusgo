@@ -120,6 +120,26 @@ export function demoPack(scene: string): DemoPack {
     for (const ev of events) if (ev.id === 'f1') ev.reactions = [{ emoji: '😍', mine: true }, { emoji: '🔥', mine: false }];
     events.sort((a, b) => (a.ts || 0) - (b.ts || 0));
   }
+  if (scene === 'long' || scene === 'many') {
+    // Stress scenes for speed checks: a 1,500-message chat, or 120 chats.
+    let h = 7;
+    const rnd = () => { h = (Math.imul(h, 1103515245) + 12345) >>> 0; return h / 4294967296; };
+    const words = 'dinner tonight movie later home door light mango kitchen table coffee ok sure see you soon thanks great maybe tomorrow phone charger wifi music walk'.split(' ');
+    const line = () => Array.from({ length: 2 + Math.floor(rnd() * 14) }, () => words[Math.floor(rnd() * words.length)]).join(' ');
+    if (scene === 'long') {
+      for (let i = 0; i < 1500; i++) {
+        const mine = rnd() < 0.45;
+        events.push({ type: 'chat', peerId: hinata, id: `L${i}`, text: line(), ts: now - (1500 - i) * 1000 * 60 * 25, mine, receipt: mine ? 'read' : undefined, seen: true, name: mine ? undefined : 'Hinata', reactions: rnd() < 0.05 ? [{ emoji: '👍', mine: rnd() < 0.5 }] : undefined });
+      }
+    } else {
+      for (let i = 0; i < 120; i++) {
+        const id = `p${(1000 + i).toString(16)}${i.toString(16).padStart(12, '0')}`;
+        peers.push(peer(id, `Friend ${i + 1}`, i % 3 === 0, i % 3 === 0, '', `e${i % 30}.${['peach', 'mint', 'lilac', 'pink', 'sky', 'lemon'][i % 6]}`));
+        for (let j = 0; j < 4; j++) events.push({ type: 'chat', peerId: id, id: `m${i}-${j}`, text: line(), ts: now - (i * 7 + j) * 1000 * 60 * 9, mine: j % 2 === 1, receipt: j % 2 ? 'read' : undefined, seen: i % 5 !== 0, name: `Friend ${i + 1}` });
+      }
+    }
+    events.sort((a, b) => (a.ts || 0) - (b.ts || 0));
+  }
   const transfer = scene === 'files' ? {
     id: 'up1', peerId: hinata, name: 'family-album.zip', sent: 734_003_200, size: 1_610_612_736, t0: now - 42_000, mine: true,
   } : undefined;

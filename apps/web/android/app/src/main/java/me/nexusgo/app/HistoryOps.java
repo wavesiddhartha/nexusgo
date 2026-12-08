@@ -96,11 +96,13 @@ final class HistoryOps {
 
     /**
      * The stored copy this phone made of a received file (Downloads entry or app file), which is
-     * removed with the message. Never a file we sent: that is the user's own original.
+     * removed with the message. For a file I sent, only the kept copy in files/sent/, never the user's original.
      */
     static String ownedFile(JSONObject ev) {
-        if (ev == null || ev.optBoolean("mine")) return null;
+        if (ev == null) return null;
         String uri = ev.optString("uri", "");
+        // My own sends: only the copy this app keeps in files/sent/. Never the original on the phone.
+        if (ev.optBoolean("mine")) return uri.startsWith("file://") && uri.contains("/files/sent/") ? uri : null;
         if (uri.startsWith("content://media/") || uri.startsWith("content://downloads/") || uri.startsWith("file://")) return uri;
         return null;
     }

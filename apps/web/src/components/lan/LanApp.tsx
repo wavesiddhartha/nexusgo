@@ -1,31 +1,25 @@
 'use client';
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useLan, UNDO_MS, type LanMessage, type LanPeer, type LanReply, type LanSettings, type LanStorage, type LanTransfer } from '@/lan/useLan';
 import { VinylLogo } from '@/components/lan/Logo';
 import { Tapback, REACTIONS } from '@/components/lan/Tapback';
-import { reactionKey } from '@/components/lan/reactions';
+import { reactionKey, loadRecent, saveRecent } from '@/components/lan/reactions';
 import { IntroSheet } from '@/components/lan/IntroSheet';
-import { InAppLegal } from '@/components/lan/InAppLegal';
 import { previewOf as previewLine, sortChats, groupReactions as groupReactionList, deleteOptions, extractLinks, fileKind, matchesFilter, pushRecent, quickReactions } from '@/lan/model';
-import { EmojiPicker, loadRecent, saveRecent } from '@/components/lan/EmojiPicker';
+const EmojiPicker = lazy(() => import('@/components/lan/EmojiPicker'));
+const LegalScreen = lazy(() => import('@/components/lan/LegalScreen'));
 import { VoiceNote, VoiceRecorder, formatVoice, type VoiceClip } from '@/components/lan/Voice';
 import { Avatar, AVATAR_COLORS, AVATAR_COLOR_KEYS, AVATAR_EMOJI, avatarKey, initialsOf, parseAvatar, type AvatarPick } from '@/components/lan/Avatar';
 import { CoachMark, useTip } from '@/components/lan/Coach';
 import { Icon, type IconName } from '@/components/lan/Icon';
-import { AstryxRoot, Sheet, SheetAction, SheetGroup } from '@/components/lan/Sheet';
-import { CONTACT, dataSections, privacySections, termsSections, type LegalSection } from '@/legal/copy';
+import { AstryxRoot, Sheet, SheetAction, SheetGroup, warmSheets } from '@/components/lan/Sheet';
+import { CONTACT } from '@/legal/copy';
+import type { LegalKind } from '@/components/lan/LegalScreen';
 import { playReceivedSound, playSentSound } from '@/lib/sounds';
 
-type LegalKind = 'privacy' | 'terms' | 'data';
 type Tab = 'chats' | 'files' | 'you';
-
-const LEGAL: Record<LegalKind, { title: string; sections: LegalSection[] }> = {
-  privacy: { title: 'Privacy policy', sections: privacySections },
-  terms: { title: 'Terms', sections: termsSections },
-  data: { title: 'Data on this phone', sections: dataSections },
-};
 
 /** Bundled message tones (res/raw/tone_*.wav, original synthesized audio) plus the phone's default. */
 const SOUND_LABELS: Record<string, string> = { default: 'Phone default', pebble: 'Pebble', bloom: 'Bloom', chirp: 'Chirp', marimba: 'Marimba', bubble: 'Bubble' };
@@ -35,6 +29,8 @@ const NUDGE_MS = 30_000;
 const SERIF = { fontFamily: 'var(--font-sans), system-ui, sans-serif', fontWeight: 600, letterSpacing: '-0.02em', color: 'var(--ink)', textTransform: 'none', lineHeight: 1.1 } as const;
 /** Bubbles from the same person within this window sit together with tight spacing. */
 const GROUP_MS = 3 * 60_000;
+/** How many messages a chat draws at first, and how many more each time you reach the top. */
+const WINDOW = 80;
 
 export function LanApp() {
   return <AstryxRoot><LanAppInner /></AstryxRoot>;
@@ -42,6 +38,11 @@ export function LanApp() {
 
 function LanAppInner() {
   const lan = useLan();
+  // Warm the sheet code once the first screen is up, so the first tap never waits (and startup never pays for it).
+  useEffect(() => {
+    const idle = window.setTimeout(warmSheets, 1200);
+    return () => window.clearTimeout(idle);
+  }, []);
   const [tab, setTab] = useState<Tab>('chats');
   const [openId, setOpenId] = useState<string | null>(null);
   const [legal, setLegal] = useState<LegalKind | null>(null);
@@ -289,7 +290,7 @@ function LanAppInner() {
           </nav>
         )}
       </div>
-      {legal && <InAppLegal title={LEGAL[legal].title} sections={LEGAL[legal].sections} onBack={() => setLegal(null)} />}
+      {legal && <Suspense fallback={null}><LegalScreen kind={legal} onBack={() => setLegal(null)} /></Suspense>}
       <AlertSheet
         call={calling}
         peer={lan.peers.find(peer => peer.id === calling?.peerId)}
@@ -358,13 +359,17 @@ function ChatList({
   onMute: (id: string, on: boolean) => void;
   onClear: (id: string) => void;
 }) {
+  useEffect(() => { if (peers.length) performance.mark('nx-chats'); }, [peers.length > 0]); // eslint-disable-line react-hooks/exhaustive-deps
   const [query, setQuery] = useState('');
   const [filter, setFilter] = useState<'all' | 'unread'>('all');
   const [pins, setPins] = useState<string[]>([]);
   useEffect(() => { try { setPins(JSON.parse(localStorage.getItem(PIN_KEY) || '[]')); } catch { /* storage blocked */ } }, []);
   const [menuPeer, setMenuPeer] = useState<LanPeer | null>(null);
   const [confirmClear, setConfirmClear] = useState<LanPeer | null>(null);
-  const press = useLongPress<LanPeer>(peer => setMenuPeer(peer));
+  const onHold = useCallback((peer: LanPeer) => setMenuPeer(peer), []);
+  const openRef = useRef(onOpen);
+  openRef.current = onOpen;
+  const openChat = useCallback((id: string) => openRef.current(id), []);
   const togglePin = (id: string) => {
     setPins(prev => {
       const next = prev.includes(id) ? prev.filter(item => item !== id) : [...prev, id].slice(-6);
@@ -435,18 +440,32 @@ function ChatList({
             <p className="mt-2 text-[14px]" style={{ color: 'var(--ink-soft)' }}>{filter === 'unread' ? 'You are up to date.' : 'Try a name or another word.'}</p>
           </div>
         ) : rows.map(peer => {
-          const last = lastOf(messages[peer.id]);
-          const unread = unreadOf(messages[peer.id]);
-          const online = isOnline(peer);
-          const typingNow = isTyping(typing[peer.id], now);
           const q = query.trim().toLowerCase();
+          const last = lastOf(messages[peer.id]);
           const hit = q && !peer.name.toLowerCase().includes(q) ? matchOf(messages[peer.id], q) : undefined;
-          const line = previewLine(last);
-          const isMuted = muted.includes(peer.id);
-          const pinned = pins.includes(peer.id);
           return (
-            <button key={peer.id} type="button" {...press(peer)} onClick={() => press.clicked() && onOpen(peer.id)} data-chat={peer.id}
-              className="flex w-full items-center gap-3.5 px-5 py-2.5 text-left active:bg-[var(--fill)]">
+            <ChatRow key={peer.id} peer={peer} last={last} unread={unreadOf(messages[peer.id])} online={isOnline(peer)}
+              typingNow={isTyping(typing[peer.id], now)} hit={hit} query={hit ? query.trim() : ''} when={last ? when(last.ts, now) : ''}
+              muted={muted.includes(peer.id)} pinned={pins.includes(peer.id)} onHold={onHold} onOpen={openChat} />
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+type ChatRowProps = {
+  peer: LanPeer; last: LanMessage | undefined; unread: number; online: boolean; typingNow: boolean; hit?: LanMessage; query: string;
+  when: string; muted: boolean; pinned: boolean; onHold: (peer: LanPeer) => void; onOpen: (id: string) => void;
+};
+
+/** One chat row. Memoised: a message in one chat no longer re-renders every other row. */
+const ChatRow = memo(function ChatRow({ peer, last, unread, online, typingNow, hit, query, when: whenText, muted: isMuted, pinned, onHold, onOpen }: ChatRowProps) {
+  const press = useLongPress<LanPeer>(onHold);
+  const line = previewLine(last);
+  return (
+    <button type="button" {...press(peer)} onClick={() => press.clicked() && onOpen(peer.id)} data-chat={peer.id}
+              className="flex w-full items-center gap-3.5 px-5 py-2.5 text-left active:bg-[var(--fill)]" style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 72px' }}>
               <Avatar seed={peer.id} name={peer.name} choice={peer.avatar} size={52} online={online} />
               <span className="min-w-0 flex-1">
                 <span className="flex items-center justify-between gap-3">
@@ -454,11 +473,11 @@ function ChatList({
                     <span className="nx-name truncate leading-tight">{peer.name}</span>
                     {isMuted && <Icon name="notifications-off" size={14} style={{ color: 'var(--ink-faint)' }} label="Muted" />}
                   </span>
-                  <span className="text-[12px] shrink-0" style={{ color: unread ? 'var(--badge)' : 'var(--ink-faint)', fontWeight: unread ? 600 : 400 }}>{last ? when(last.ts, now) : ''}</span>
+                  <span className="text-[12px] shrink-0" style={{ color: unread ? 'var(--badge)' : 'var(--ink-faint)', fontWeight: unread ? 600 : 400 }}>{whenText}</span>
                 </span>
                 <span className="mt-1 flex items-center justify-between gap-3">
                   <span className="flex min-w-0 items-center gap-1 text-[14px]" style={{ color: typingNow ? 'var(--ink)' : 'var(--ink-soft)' }}>
-                    {typingNow ? <span style={{ color: 'var(--online)' }}>Typing…</span> : hit ? <span className="truncate"><Highlight text={hit.text || hit.file?.name || ''} query={query.trim()} /></span> : (
+                    {typingNow ? <span style={{ color: 'var(--online)' }}>Typing…</span> : hit ? <span className="truncate"><Highlight text={hit.text || hit.file?.name || ''} query={query} /></span> : (
                       <>
                         {last?.mine && !last.deleted && <Ticks state={last.receipt || 'sent'} compact />}
                         {line.icon && <Icon name={PREVIEW_ICON[line.icon]} size={16} style={{ flexShrink: 0 }} />}
@@ -473,12 +492,8 @@ function ChatList({
                 </span>
               </span>
             </button>
-          );
-        })}
-      </div>
-    </div>
   );
-}
+});
 
 const PREVIEW_ICON: Record<'mic' | 'image' | 'video' | 'file' | 'ban', IconName> = { mic: 'mic', image: 'image', video: 'videocam', file: 'document', ban: 'ban' };
 
@@ -493,7 +508,7 @@ function FilterPills<T extends string>({ label, value, onChange, items, classNam
         const on = item.value === value;
         return (
           <button key={item.value} type="button" role="tab" aria-selected={on} onClick={() => onChange(item.value)}
-            className="nexus-press flex h-9 shrink-0 items-center gap-2 rounded-full pl-3 pr-3.5 text-[14px] font-medium"
+            className="nexus-press nx-hit-y flex h-9 shrink-0 items-center gap-2 rounded-full pl-3 pr-3.5 text-[14px] font-medium"
             style={{ background: on ? 'var(--ink)' : 'var(--fill)', color: on ? '#ffffff' : 'var(--ink)', transition: 'background-color 200ms var(--ease), color 200ms var(--ease)' }}>
             <Icon name={item.icon} size={16} />
             <span>{item.label}</span>
@@ -619,6 +634,8 @@ function ChatView({
   const [recent, setRecent] = useState<string[]>([]);
   useEffect(() => { setRecent(loadRecent()); }, []);
   const [pickFor, setPickFor] = useState<LanMessage | null>(null);
+  const pickerUsed = useRef(false);
+  if (pickFor) pickerUsed.current = true;
   const [whoFor, setWhoFor] = useState<LanMessage | null>(null);
   const [selected, setSelected] = useState<string[] | null>(null);
   const chipHold = useLongPress<LanMessage>(msg => setWhoFor(msg));
@@ -633,10 +650,15 @@ function ChatView({
     if (rect) setMenuState({ msg, rect });
   };
   function jumpTo(id: string) {
-    const node = scroller.current?.querySelector<HTMLElement>(`[data-msg="${CSS.escape(id)}"]`);
-    if (!node) { toast('That message is no longer here'); return; }
-    node.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    node.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 700, easing: 'ease-out' });
+    const reveal = () => {
+      const node = scroller.current?.querySelector<HTMLElement>(`[data-msg="${CSS.escape(id)}"]`);
+      if (!node) { toast('That message is no longer here'); return; }
+      node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      node.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 700, easing: 'ease-out' });
+    };
+    const index = shown.findIndex(item => item.id === id);
+    if (index >= 0 && index < offset) { setLimit(shown.length - index + 10); requestAnimationFrame(() => requestAnimationFrame(reveal)); return; }
+    reveal();
   }
   const [voice, setVoice] = useState<{ restore?: VoiceClip } | null>(null);
   const [atBottom, setAtBottom] = useState(true);
@@ -652,7 +674,23 @@ function ChatView({
   const linked = peer.linked;
   const online = isOnline(peer);
   const q = query.trim().toLowerCase();
-  const shown = q ? messages.filter(msg => (msg.text || msg.file?.name || '').toLowerCase().includes(q)) : messages;
+  const shown = useMemo(() => q ? messages.filter(msg => (msg.text || msg.file?.name || '').toLowerCase().includes(q)) : messages, [messages, q]);
+  // Long chats render the newest messages first; older ones load as you scroll up (keeps typing and scrolling light).
+  const [limit, setLimit] = useState(WINDOW);
+  const offset = q ? 0 : Math.max(0, shown.length - limit);
+  const visible = offset ? shown.slice(offset) : shown;
+  const anchor = useRef<{ height: number; top: number } | null>(null);
+  function showEarlier() {
+    const node = scroller.current;
+    if (node) anchor.current = { height: node.scrollHeight, top: node.scrollTop };
+    setLimit(value => value + WINDOW);
+  }
+  useLayoutEffect(() => {
+    const node = scroller.current;
+    if (!node || !anchor.current) return;
+    node.scrollTop = anchor.current.top + (node.scrollHeight - anchor.current.height);
+    anchor.current = null;
+  }, [limit]);
 
   function toBottom(smooth: boolean) {
     const node = scroller.current;
@@ -674,6 +712,7 @@ function ChatView({
     const node = scroller.current;
     if (!node) return;
     const bottom = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
+    if (node.scrollTop < 240 && offset > 0 && !anchor.current) showEarlier();
     setAtBottom(bottom);
     if (bottom) setUnseen(0);
   }
@@ -796,9 +835,14 @@ function ChatView({
         </SheetGroup>
       </Sheet>
       <div ref={scroller} onScroll={onScroll} className="relative flex-1 overflow-y-auto px-5 pb-4 pt-2" style={{ background: 'var(--chat-bg)' }}>
-        {shown.map((msg, index) => {
-          const previous = shown[index - 1];
-          const following = shown[index + 1];
+        {offset > 0 && (
+          <div className="flex justify-center pb-2 pt-1">
+            <button type="button" onClick={showEarlier} className="nx-btn nx-btn-secondary nx-btn-sm">Earlier messages</button>
+          </div>
+        )}
+        {visible.map((msg, index) => {
+          const previous = shown[offset + index - 1];
+          const following = shown[offset + index + 1];
           const day = !previous || new Date(previous.ts).toDateString() !== new Date(msg.ts).toDateString();
           const dayPill = day ? <DayPill ts={msg.ts} /> : null;
           if (msg.kind === 'system') {
@@ -868,7 +912,7 @@ function ChatView({
                       : msg.file
                       ? (msg.file.mime.startsWith('audio/')
                         ? <VoiceNote file={msg.file} mine={msg.mine} />
-                        : <FileBody file={msg.file} mine={msg.mine} onOpen={() => onOpenFile(msg.id)} />)
+                        : <FileBody file={msg.file} mine={msg.mine} solid={solid} onOpen={() => onOpenFile(msg.id)} />)
                       : <span className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]"><LinkText text={msg.text || ''} mine={msg.mine} /></span>}
                   </button>
                   
@@ -878,7 +922,7 @@ function ChatView({
                         <button key={item.emoji} type="button" {...chipHold(msg)}
                           onClick={event => { event.stopPropagation(); if (chipHold.clicked() && !selected) toggleReaction(msg, item.emoji); }}
                           aria-label={`${item.emoji} ${item.who.map(w => (w === 'you' ? 'You' : peer.name)).join(' and ')}${item.mine ? ', tap to remove yours' : ''}`} aria-pressed={item.mine}
-                          className="nexus-pop flex h-[26px] items-center gap-1 rounded-full px-2 text-[14px] leading-none"
+                          className="nexus-pop nx-hit-y flex h-[26px] min-w-[36px] items-center justify-center gap-1 rounded-full px-2 text-[14px] leading-none"
                           style={{ background: item.mine ? '#E8F1FD' : 'var(--surface)', boxShadow: '0 0 0 2px var(--chat-bg, #fff)', border: `1px solid ${item.mine ? 'rgba(11,107,222,0.35)' : 'var(--line)'}` }}>
                           <span>{item.emoji}</span>
                           {item.count > 1 && <span className="text-[12px] font-semibold tabular-nums" style={{ color: item.mine ? 'var(--link)' : 'var(--ink)' }}>{item.count}</span>}
@@ -912,7 +956,7 @@ function ChatView({
       </div>
       {!atBottom && (
         <button type="button" aria-label="Scroll to newest" onClick={() => toBottom(true)}
-          className="nexus-pop fixed right-5 z-20 flex h-10 w-10 items-center justify-center rounded-full"
+          className="nexus-pop fixed right-5 z-20 flex h-11 w-11 items-center justify-center rounded-full"
           style={{ bottom: 'calc(var(--safe-bottom) + 80px)', background: 'var(--fill)', color: 'var(--ink)' }}>
           <Icon name="chevron-down" size={20} />
           {unseen > 0 && <span className="absolute -top-2 -right-2 flex h-5 min-w-5 items-center justify-center rounded-full px-1.5 text-[12px] font-medium" style={{ background: 'var(--badge)', color: '#fff' }}>{unseen}</span>}
@@ -932,7 +976,7 @@ function ChatView({
           onReply={() => { setReplyTo(menu.msg); setMenu(null); window.setTimeout(() => inputRef.current?.focus(), 60); }}
           onCopy={menu.msg.text ? () => { void navigator.clipboard?.writeText(menu.msg.text || '').then(() => toast('Copied')).catch(() => undefined); setMenu(null); } : undefined}
           onInfo={() => { setInfo(menu.msg); setMenu(null); }}
-          onOpen={menu.msg.file && !menu.msg.mine && menu.msg.file.uri ? () => { onOpenFile(menu.msg.id); setMenu(null); } : undefined}
+          onOpen={menu.msg.file && canOpenFile(menu.msg.file) ? () => { onOpenFile(menu.msg.id); setMenu(null); } : undefined}
           onRetry={menu.msg.receipt === 'failed' && menu.msg.text ? () => { onRetry(menu.msg.id); setMenu(null); } : undefined}
           onDelete={() => { const target = menu.msg; setMenu(null); setConfirmDelete([target]); }}
           quick={quickReactions(recent)}
@@ -962,8 +1006,12 @@ function ChatView({
           );
         })()}
       </Sheet>
-      <EmojiPicker open={!!pickFor} recent={recent} onClose={() => setPickFor(null)}
-        onPick={emoji => { const target = pickFor; setPickFor(null); if (target) toggleReaction(target, emoji); }} />
+      {(pickFor || pickerUsed.current) && (
+        <Suspense fallback={null}>
+          <EmojiPicker open={!!pickFor} recent={recent} onClose={() => setPickFor(null)}
+            onPick={emoji => { const target = pickFor; setPickFor(null); if (target) toggleReaction(target, emoji); }} />
+        </Suspense>
+      )}
       <Sheet open={!!whoFor} onClose={() => setWhoFor(null)} label="Reactions">
         {whoFor && (() => {
           const live = messages.find(item => item.id === whoFor.id) || whoFor;
@@ -1101,7 +1149,7 @@ function FilesView({
   const voice = byKind('voice');
   const links = extractLinks(all).filter(link => matchesFilter({ mine: link.mine, text: `${link.title} ${link.url} ${nameOf(link.peerId)}`, domain: link.domain }, who, query));
   const count = { media: media.length, files: docs.length, links: links.length, voice: voice.length }[tab];
-  const open = (item: LanMessage) => (!item.mine && item.file?.uri ? onOpenFile(item.id) : onOpen(item.peerId));
+  const open = (item: LanMessage) => (item.file && canOpenFile(item.file) ? onOpenFile(item.id) : onOpen(item.peerId));
   const byline = (item: { mine: boolean; peerId: string; ts: number }) => `${item.mine ? 'You' : nameOf(item.peerId)} · ${when(item.ts, now)}`;
 
   return (
@@ -1116,7 +1164,7 @@ function FilesView({
           <div role="radiogroup" aria-label="Sender" className="flex rounded-full p-0.5" style={{ background: 'var(--fill)' }}>
             {(['all', 'sent', 'received'] as Who[]).map(value => (
               <button key={value} type="button" role="radio" aria-checked={who === value} onClick={() => setWho(value)}
-                className="h-7 rounded-full px-3 text-[13px] font-medium"
+                className="nx-hit-y h-7 min-w-[44px] rounded-full px-3 text-[13px] font-medium"
                 style={{ background: who === value ? 'var(--surface)' : 'transparent', boxShadow: who === value ? '0 1px 3px rgba(0,0,0,0.12)' : undefined, color: 'var(--ink)', transition: 'background-color 200ms var(--ease)' }}>
                 {value === 'all' ? 'All' : value === 'sent' ? 'Sent by me' : 'Received'}
               </button>
@@ -1282,11 +1330,11 @@ function ProfileView({
           <Avatar seed={me?.id || 'nexus'} name={me?.name} choice={me?.avatar} size={104} />
           <span className="absolute bottom-0.5 right-0.5 flex h-8 w-8 items-center justify-center rounded-full" style={{ background: 'var(--ink)', color: '#fff', boxShadow: '0 0 0 3px var(--surface)' }}><Icon name="pencil" size={16} /></span>
         </button>
-        <button type="button" onClick={() => { setName(me?.name || ''); setSheet('name'); }} aria-label="Edit your name" className="mt-4 flex items-center gap-1.5 active:opacity-70">
+        <button type="button" onClick={() => { setName(me?.name || ''); setSheet('name'); }} aria-label="Edit your name" className="mt-3 flex min-h-[44px] items-center gap-1.5 px-3 active:opacity-70">
           <span className="max-w-[260px] truncate text-[24px]" style={SERIF}>{me?.name || '—'}</span>
           <Icon name="pencil" size={16} style={{ color: 'var(--ink-faint)' }} />
         </button>
-        <button type="button" onClick={() => { void navigator.clipboard?.writeText(me?.id || '').then(() => toast('Device ID copied')).catch(() => undefined); }} className="mt-1.5 text-[13px] tabular-nums active:opacity-60" style={{ color: 'var(--ink-soft)' }}>
+        <button type="button" onClick={() => { void navigator.clipboard?.writeText(me?.id || '').then(() => toast('Device ID copied')).catch(() => undefined); }} className="flex min-h-[44px] items-center px-3 text-[13px] tabular-nums active:opacity-60" style={{ color: 'var(--ink-soft)' }}>
           This phone · {deviceId || '—'}
         </button>
       </div>
@@ -1363,7 +1411,7 @@ function ProfileView({
           </div>
         )}
         <SheetGroup>
-          {store && ([['Received files', store.received, 'var(--ink)'], ['Chats and voice notes', store.history, '#8F8F8F'], ['Cache', store.cache, '#C9C9C9']] as [string, number, string][]).map(([label, bytes, color], index) => (
+          {store && ([['Files, received and sent', store.received, 'var(--ink)'], ['Chats and voice notes', store.history, '#8F8F8F'], ['Cache', store.cache, '#C9C9C9']] as [string, number, string][]).map(([label, bytes, color], index) => (
             <div key={label} className={`flex min-h-[52px] items-center gap-3 ${index < 2 ? 'border-b' : ''}`} style={{ borderColor: 'var(--line)' }}>
               <span className="h-2.5 w-2.5 rounded-full" style={{ background: color }} />
               <span className="flex-1 text-[16px]">{label}</span>
@@ -1445,7 +1493,7 @@ function AvatarSheet({ open, me, onClose, onSave }: { open: boolean; me: { id: s
       <div role="radiogroup" aria-label="Colour" className="mt-6 flex justify-between px-1">
         {AVATAR_COLOR_KEYS.map(color => (
           <button key={color} type="button" role="radio" aria-checked={pick.color === color} aria-label={color} onClick={() => setPick(prev => ({ ...prev, color }))}
-            className="nexus-press h-9 w-9 rounded-full" style={{ background: AVATAR_COLORS[color], boxShadow: pick.color === color ? '0 0 0 2px var(--surface), 0 0 0 4px var(--ink)' : 'inset 0 0 0 1px rgba(0,0,0,0.04)' }} />
+            className="nexus-press nx-hit h-9 w-9 rounded-full" style={{ background: AVATAR_COLORS[color], boxShadow: pick.color === color ? '0 0 0 2px var(--surface), 0 0 0 4px var(--ink)' : 'inset 0 0 0 1px rgba(0,0,0,0.04)' }} />
         ))}
       </div>
       <div role="radiogroup" aria-label="Emoji" className="mt-6 grid max-h-[34vh] grid-cols-6 gap-2.5 overflow-y-auto pb-1">
@@ -1622,9 +1670,12 @@ function FileTile({ file }: { file: NonNullable<LanMessage['file']> }) {
   );
 }
 
-function FileBody({ file, mine, onOpen }: { file: NonNullable<LanMessage['file']>; mine: boolean; onOpen: () => void }) {
+/** A file can be opened when this phone holds it: a received copy, a kept copy of one I sent, or the picked file this session. */
+function canOpenFile(file: NonNullable<LanMessage['file']>) { return !!(file.uri || file.href); }
+
+function FileBody({ file, mine, solid, onOpen }: { file: NonNullable<LanMessage['file']>; mine: boolean; solid: boolean; onOpen: () => void }) {
   const src = imageSrc(file);
-  const canOpen = !mine && !!file.uri;
+  const canOpen = canOpenFile(file);
   const detail = !mine && file.saved ? `${formatSize(file.size || 0)} · in ${file.saved}` : formatSize(file.size || 0);
   if (src) {
     return (
@@ -1638,8 +1689,8 @@ function FileBody({ file, mine, onOpen }: { file: NonNullable<LanMessage['file']
       <FileTile file={file} />
       <span className="min-w-0 flex-1">
         <span className="block truncate text-[16px]">{file.name}</span>
-        <span className="nx-micro mt-1 block truncate" style={{ color: mine ? 'rgba(255,255,255,0.88)' : 'var(--faint)' }}>{detail}</span>
-        {canOpen && <span className="nx-link mt-1.5 inline-block" style={{ color: 'var(--ink)' }}>Open</span>}
+        <span className="nx-micro mt-1 block truncate" style={{ color: solid ? 'rgba(255,255,255,0.88)' : 'var(--ink-soft)' }}>{detail}</span>
+        {canOpen && <span className="nx-link mt-1.5 inline-block" style={{ color: solid ? '#fff' : 'var(--ink)' }}>Open</span>}
       </span>
     </span>
   );

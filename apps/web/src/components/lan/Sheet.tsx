@@ -1,9 +1,8 @@
 'use client';
 
-import { BottomSheet } from '@astryxdesign/core/BottomSheet';
 import { Theme } from '@astryxdesign/core/theme';
 import { neutralTheme } from '@astryxdesign/theme-neutral/built';
-import type { ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useState, type ReactNode } from 'react';
 import { Icon, type IconName } from '@/components/lan/Icon';
 
 /** Astryx theme boundary, pinned to light because NexusGo is light only. */
@@ -11,14 +10,24 @@ export function AstryxRoot({ children }: { children: ReactNode }) {
   return <Theme theme={neutralTheme} mode="light">{children}</Theme>;
 }
 
-/** A NexusGo action sheet built on the Astryx BottomSheet (drag to dismiss, scrim, focus trap). */
+const loadSheet = () => import('@/components/lan/AstryxSheet');
+const AstryxSheet = lazy(loadSheet);
+/** Fetch the sheet code once the app is idle, so the first tap never waits and startup never pays for it. */
+export function warmSheets() { void loadSheet(); }
+
+/** A NexusGo action sheet built on the Astryx BottomSheet (drag to dismiss, scrim, focus trap). Mounted on first open. */
 export function Sheet({ open, onClose, label, children }: { open: boolean; onClose: () => void; label: string; children: ReactNode }) {
+  const [used, setUsed] = useState(open);
+  useEffect(() => { if (open) setUsed(true); }, [open]);
+  if (!used && !open) return null;
   return (
-    <BottomSheet isOpen={open} onOpenChange={next => { if (!next) onClose(); }} label={label} height="hug" padding={0}>
-      <div className="nexus-sheet px-5 pb-3" style={{ paddingBottom: 'calc(var(--safe-bottom) + 12px)', color: 'var(--ink)' }}>
-        {children}
-      </div>
-    </BottomSheet>
+    <Suspense fallback={null}>
+      <AstryxSheet isOpen={open} onOpenChange={next => { if (!next) onClose(); }} label={label} height="hug" padding={0}>
+        <div className="nexus-sheet px-5 pb-3" style={{ paddingBottom: 'calc(var(--safe-bottom) + 12px)', color: 'var(--ink)' }}>
+          {children}
+        </div>
+      </AstryxSheet>
+    </Suspense>
   );
 }
 

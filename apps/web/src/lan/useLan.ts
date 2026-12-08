@@ -51,7 +51,7 @@ export interface LanFile {
 /** A quoted message. from is the quoted author's device id. */
 export interface LanReply { id: string; text: string; from: string }
 export interface LanSettings { sound: string; sounds: string[]; alerts: boolean; alertsOff: string[]; muted?: string[]; blocked?: string[] }
-export interface LanStorage { history: number; received: number; cache: number }
+export interface LanStorage { history: number; received: number; cache: number; sent?: number }
 export interface LanMessage {
   id: string;
   peerId: string;
@@ -696,7 +696,7 @@ export function useLan() {
   const storage = async (): Promise<LanStorage | null> => {
     if (demoRef.current) return { history: 182_000, received: 64_300_000, cache: 3_400_000 };
     if (!native.current || !nativeApi.current) return null;
-    try { return await nativeApi.current.storage(); } catch { return null; }
+    try { const raw = await nativeApi.current.storage(); return { ...raw, received: raw.received + (raw.sent || 0) }; } catch { return null; }
   };
   const share = async (target: { id?: string; text?: string }) => {
     if (native.current && nativeApi.current) { await nativeApi.current.share(target); return; }

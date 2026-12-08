@@ -119,6 +119,7 @@ public final class NexusEngine {
         long seen;
         long noticed;
         long lastDial;
+        long repliedAt;
         String about = "";
         String avatar = "";
         boolean verified;
@@ -284,6 +285,8 @@ public final class NexusEngine {
         myAvatar = "";
         synchronized (history) { history.clear(); }
         synchronized (outbox) { outbox.clear(); }
+        sentCopies.clear();
+        deleteTree(new File(app.getFilesDir(), "sent"));
         synchronized (incoming) {
             for (Incoming file : incoming.values()) closeIncoming(file, true);
             incoming.clear();
@@ -385,7 +388,9 @@ public final class NexusEngine {
     /** Delete chat: every message with this person goes from this phone. Saved downloads stay. */
     static void clearChat(String peerId) {
         if (peerId == null || peerId.isEmpty()) return;
-        synchronized (history) { HistoryOps.clearPeer(history, peerId); }
+        List<JSONObject> gone;
+        synchronized (history) { gone = HistoryOps.clearPeer(history, peerId); }
+        for (JSONObject ev : gone) if (ev.optBoolean("mine")) dropFile(HistoryOps.ownedFile(ev));  // my kept copies go; saved downloads stay
         synchronized (outbox) { outbox.removeIf(item -> peerId.equals(item.optString("peerId"))); }
         saveHistory();
         saveOutbox();
@@ -405,7 +410,11 @@ public final class NexusEngine {
                 File ext = app.getExternalFilesDir(null);
                 boolean ours = path.startsWith(app.getFilesDir().getCanonicalPath()) || path.startsWith(app.getCacheDir().getCanonicalPath())
                     || (ext != null && path.startsWith(ext.getCanonicalPath()));
-                if (ours) file.delete();
+                if (ours) {
+                    File dir = file.getParentFile();
+                    file.delete();
+                    if (dir != null && dir.getParentFile() != null && "sent".equals(dir.getParentFile().getName())) dir.delete();
+                }
             } else {
                 app.getContentResolver().delete(Uri.parse(uri), null, null);
             }
@@ -448,6 +457,7 @@ public final class NexusEngine {
         }
         ret.put("history", new File(app.getFilesDir(), "history.json").length());
         ret.put("received", received);
+        ret.put("sent", sizeOf(new File(app.getFilesDir(), "sent")));
         ret.put("cache", sizeOf(app.getCacheDir()));
         return ret;
     }
@@ -580,6 +590,48 @@ public final class NexusEngine {
         msg.put("from", myId);
         write(peer.link, msg);
         holdWake(true);
+        File copy = sentCopy(id, name);
+        if (copy != null) sentCopies.put(id, copy);
+    }
+
+    /** Files I sent are kept in app storage (files/sent/<id>/<name>) so they can be opened and shared later. */
+    private static final Map<String, File> sentCopies = new ConcurrentHashMap<>();
+
+    private static File sentCopy(String id, String name) {
+        try {
+            String safeId = id != null && id.matches("[0-9a-zA-Z_-]{1,64}") ? id : Integer.toHexString(String.valueOf(id).hashCode());
+            String clean = (name == null ? "" : name).replaceAll("[^\\p{L}\\p{N}._ -]", "_").trim();
+            if (clean.length() > 80) clean = clean.substring(clean.length() - 80);
+            if (clean.isEmpty() || clean.startsWith(".")) clean = "file" + clean;
+            File dir = new File(new File(app.getFilesDir(), "sent"), safeId);
+            if (!dir.exists() && !dir.mkdirs()) return null;
+            return new File(dir, clean);
+        } catch (Exception e) {
+            Log.w(TAG, "sent copy " + e.getMessage());
+            return null;
+        }
+    }
+
+    private static void appendSent(String id, String data, long at) {
+        File copy = sentCopies.get(id);
+        if (copy == null) return;
+        try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(copy, "rw")) {
+            byte[] bytes = java.util.Base64.getDecoder().decode(data);
+            raf.seek(at >= 0 ? at : raf.length());
+            raf.write(bytes);
+        } catch (Exception e) {
+            Log.w(TAG, "keep sent copy " + e.getMessage());
+            sentCopies.remove(id);
+            dropSent(copy);
+        }
+    }
+
+    /** Removes a kept copy of a file I sent, and its folder. */
+    private static void dropSent(File copy) {
+        if (copy == null) return;
+        File dir = copy.getParentFile();
+        copy.delete();
+        if (dir != null && "sent".equals(dir.getParentFile() == null ? "" : dir.getParentFile().getName())) dir.delete();
     }
 
     static void filePart(String peerId, String id, String data, long at) throws Exception {
@@ -591,6 +643,7 @@ public final class NexusEngine {
         if (at >= 0) msg.put("at", at);
         msg.put("from", myId);
         write(peer.link, msg);
+        appendSent(id, data, at);
     }
 
     static void fileEnd(String peerId, String id, String name, String mime, long size, long ms, String thumb, String data) throws Exception {
@@ -619,6 +672,11 @@ public final class NexusEngine {
         ev.put("ts", System.currentTimeMillis());
         if (thumb != null && thumb.length() < 120_000) ev.put("thumb", thumb);
         if (data != null && data.length() < 2_000_000) ev.put("data", data);
+        File copy = sentCopies.remove(id);
+        if (copy != null) {
+            if (copy.length() == size) ev.put("uri", Uri.fromFile(copy).toString());
+            else dropSent(copy);
+        }
         record(ev);
         emit(ev);
     }
@@ -626,6 +684,7 @@ public final class NexusEngine {
     static void fileCancel(String peerId, String id) {
         if (id != null) {
             cancelledOut.add(id);
+            dropSent(sentCopies.remove(id));
             Socket out = outStreams.remove(id);
             if (out != null) try { out.close(); } catch (Exception ignored) {}
         }
@@ -717,7 +776,15 @@ public final class NexusEngine {
                     if (host == null) host = "";
                     host = host.replace("/", "");
                     Peer peer = acceptBeacon(msg, host);
-                    if (peer != null) considerDial(peer);
+                    if (peer != null) {
+                        // Answer a new neighbour's beacon right away (once, unicast) so it finds us now, not on our next 2 s tick.
+                        long now = System.currentTimeMillis();
+                        if (msg.optBoolean("beacon") && !authed(peer) && now - peer.repliedAt > 1500 && !host.isEmpty()) {
+                            peer.repliedAt = now;
+                            try { sendTo(beaconBytes(false), host); } catch (Exception ignored) {}
+                        }
+                        considerDial(peer);
+                    }
                 }
             } catch (Exception e) {
                 if (running) Log.w(TAG, "udp " + e.getMessage());
@@ -726,7 +793,10 @@ public final class NexusEngine {
         }
     }
 
+    private static int burst = 4;
+
     private static void beacon() {
+        burst = 4;
         while (running) {
             try {
                 refreshNet();
@@ -757,7 +827,9 @@ public final class NexusEngine {
                     }
                 }
                 if (changed) emitState();
-                sleep(2000);
+                // A quick burst right after start, then the steady 2 s beat: phones that open the app together see each other in under a second.
+                sleep(burst > 0 ? 350 : 2000);
+                if (burst > 0) burst--;
             } catch (Exception e) {
                 Log.w(TAG, "beacon " + e.getMessage());
                 sleep(2000);

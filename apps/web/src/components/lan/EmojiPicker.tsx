@@ -5,17 +5,8 @@ import { Icon } from '@/components/lan/Icon';
 import { Sheet } from '@/components/lan/Sheet';
 import { EMOJI_GROUPS } from '@/components/lan/emojiData';
 
-const RECENT_KEY = 'nexus.recentEmoji.v1';
-
-export function loadRecent(): string[] {
-  try { const value = JSON.parse(localStorage.getItem(RECENT_KEY) || '[]'); return Array.isArray(value) ? value.filter(item => typeof item === 'string') : []; } catch { return []; }
-}
-export function saveRecent(list: string[]) {
-  try { localStorage.setItem(RECENT_KEY, JSON.stringify(list)); } catch { /* storage blocked */ }
-}
-
 /** Full reaction picker: search, recently used, and the usual keyboard groups. */
-export function EmojiPicker({ open, recent, onClose, onPick }: { open: boolean; recent: string[]; onClose: () => void; onPick: (emoji: string) => void }) {
+export default function EmojiPicker({ open, recent, onClose, onPick }: { open: boolean; recent: string[]; onClose: () => void; onPick: (emoji: string) => void }) {
   const [query, setQuery] = useState('');
   const [active, setActive] = useState('Recent');
   const grid = useRef<HTMLDivElement>(null);

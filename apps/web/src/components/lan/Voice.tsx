@@ -295,7 +295,7 @@ export function VoiceNote({ file, mine }: { file: LanFile; mine: boolean }) {
         onEnded={() => { setPlaying(false); setPos(0); }}
         onTimeUpdate={event => { const node = event.currentTarget; const length = Number.isFinite(node.duration) && node.duration ? node.duration : total / 1000; if (length) setPos(node.currentTime / length); }} />}
       <span role="button" tabIndex={0} aria-label={playing ? 'Pause voice note' : 'Play voice note'} onClick={toggle}
-        className="nexus-press flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
+        className="nexus-press nx-hit flex h-9 w-9 shrink-0 items-center justify-center rounded-full"
         style={{ background: mine ? '#ffffff' : 'var(--ink)', color: mine ? 'var(--ink)' : '#ffffff', opacity: src ? 1 : 0.4 }}>
         <Icon name={playing ? 'pause' : 'play'} size={15} style={playing ? undefined : { marginLeft: 2 }} />
       </span>
@@ -310,7 +310,7 @@ export function VoiceNote({ file, mine }: { file: LanFile; mine: boolean }) {
         </span>
       </span>
       <span role="button" tabIndex={0} aria-label={`Playback speed ${speed}x`} onClick={() => setSpeed(SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length])}
-        className="nexus-press flex h-6 min-w-[38px] shrink-0 items-center justify-center rounded-full px-2 text-[12px] font-semibold"
+        className="nexus-press nx-hit flex h-6 min-w-[38px] shrink-0 items-center justify-center rounded-full px-2 text-[12px] font-semibold"
         style={{ background: mine ? 'rgba(255,255,255,0.18)' : 'rgba(13,13,13,0.07)', color: ink, fontVariantNumeric: 'tabular-nums' }}>
         {speed}×
       </span>

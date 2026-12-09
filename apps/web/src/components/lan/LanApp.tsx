@@ -290,7 +290,7 @@ function LanAppInner() {
             muted={settings?.muted || []}
             onMute={(id, on) => {
               setSettings(prev => prev ? { ...prev, muted: on ? [...(prev.muted || []).filter(x => x !== id), id] : (prev.muted || []).filter(x => x !== id) } : prev);
-              void lan.setMute(id, on).then(() => toast(on ? 'Muted' : 'Unmuted')).catch(() => toast.error('Could not change mute'));
+              void lan.setMute(id, on).then(() => (on ? toast('Muted', { description: 'No sound or pop-up for new messages. Alerts still come through.' }) : toast('Unmuted'))).catch(() => toast.error('Could not change mute'));
             }}
             onClear={id => void lan.clearChat(id).then(() => toast('Chat deleted')).catch(() => toast.error('Could not delete the chat'))}
           />

@@ -476,7 +476,7 @@ const ChatRow = memo(function ChatRow({ peer, last, unread, online, typingNow, h
   const line = previewLine(last);
   return (
     <button type="button" {...press(peer)} onClick={() => press.clicked() && onOpen(peer.id)} data-chat={peer.id}
-              className="flex w-full items-center gap-3.5 px-5 py-2.5 text-left active:bg-[var(--fill)]" style={{ contentVisibility: 'auto', containIntrinsicSize: 'auto 72px' }}>
+              className="flex w-full items-center gap-3.5 px-5 py-2.5 text-left active:bg-[var(--fill)]">
               <Avatar seed={peer.id} name={peer.name} choice={peer.avatar} size={52} online={online} />
               <span className="min-w-0 flex-1">
                 <span className="flex items-center justify-between gap-3">
@@ -918,7 +918,7 @@ function ChatView({
           const radius = msg.mine
             ? `${R}px ${joinsPrev ? r : R}px ${joinsNext ? r : R}px ${R}px`
             : `${joinsPrev ? r : R}px ${R}px ${R}px ${joinsNext ? r : R}px`;
-          const showMeta = tail || !!msg.edited;
+          const showMeta = tail || (!!msg.edited && !msg.deleted);
           const reactions = msg.reactions?.length && !msg.deleted ? groupReactionList(msg.reactions) : [];
           const isSel = !!selected?.includes(msg.id);
           return (
@@ -1170,7 +1170,7 @@ function Tail({ mine, color }: { mine: boolean; color: string }) {
 function Meta({ msg, lifted }: { msg: LanMessage; lifted?: boolean }) {
   return (
     <span className={`nx-micro inline-flex items-center gap-1 px-0.5 leading-none tabular-nums ${lifted ? 'mt-4' : 'mt-1.5'}`} style={{ color: 'var(--ink-faint)' }}>
-      {msg.edited && <span>Edited ·</span>}
+      {msg.edited && !msg.deleted && <span>Edited ·</span>}
       {clock(msg.ts)}
     </span>
   );

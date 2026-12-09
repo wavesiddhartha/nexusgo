@@ -227,6 +227,7 @@ function LanAppInner() {
             onOpenFile={openFile}
             onEdit={(id, text) => void lan.editMessage(openPeer.id, id, text).catch(err => toast.error(err instanceof Error ? err.message : 'Could not edit the message'))}
             onSaveFile={saveFile}
+            onShareFile={id => void lan.share({ id }).catch(err => toast.error(err instanceof Error ? err.message : 'Could not share'))}
             myId={lan.me?.id || ''}
             onNudge={() => void sendNudge(openPeer)}
             nudgeWait={Math.max(0, Math.ceil(((nudgedAt[openPeer.id] || 0) + NUDGE_MS - now) / 1000))}
@@ -608,11 +609,12 @@ function WifiPill({ ready, count }: { ready: boolean; count: number }) {
 /* ── Chat ───────────────────────────────────────────────────────────────── */
 
 function ChatView({
-  peer, messages, typing, transfers, waiting, now, onBack, onSend, onTyping, onFile, onCancel, onDelete, onRetry, onReact, onOpenFile, onEdit, onSaveFile, onPick, myId, onBlock,
+  peer, messages, typing, transfers, waiting, now, onBack, onSend, onTyping, onFile, onCancel, onDelete, onRetry, onReact, onOpenFile, onEdit, onSaveFile, onShareFile, onPick, myId, onBlock,
   onNudge, nudgeWait, peerAlerts, onPeerAlerts,
 }: {
   onEdit: (id: string, text: string) => void;
   onSaveFile: (id: string) => void;
+  onShareFile: (id: string) => void;
   onNudge: () => void;
   nudgeWait: number;
   peerAlerts: boolean;
@@ -1041,6 +1043,7 @@ function ChatView({
           onSave={!menu.msg.mine && menu.msg.file && canOpenFile(menu.msg.file) ? () => { onSaveFile(menu.msg.id); setMenu(null); } : undefined}
           onInfo={() => { setInfo(menu.msg); setMenu(null); }}
           onOpen={menu.msg.file && canOpenFile(menu.msg.file) ? () => { onOpenFile(menu.msg.id); setMenu(null); } : undefined}
+          onShare={menu.msg.file && canOpenFile(menu.msg.file) ? () => { onShareFile(menu.msg.id); setMenu(null); } : undefined}
           onRetry={menu.msg.receipt === 'failed' && menu.msg.text ? () => { onRetry(menu.msg.id); setMenu(null); } : undefined}
           onDelete={() => { const target = menu.msg; setMenu(null); setConfirmDelete([target]); }}
           quick={quickReactions(recent)}

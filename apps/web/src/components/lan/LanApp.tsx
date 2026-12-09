@@ -238,6 +238,8 @@ function LanAppInner() {
             onTyping={on => void lan.sendTyping(openPeer.id, on).catch(() => undefined)}
             onFile={(file, ms) => { void lan.sendFile(openPeer.id, file, ms).catch(err => toast.error(err instanceof Error ? err.message : 'Send failed')); }}
             onCancel={id => lan.cancelTransfer(id)}
+            onPause={lan.nativeFiles ? lan.pauseTransfer : undefined}
+            onResume={lan.nativeFiles ? lan.resumeTransfer : undefined}
             onRetry={id => void lan.retryMessage(openPeer.id, id).catch(() => undefined)}
             onReact={(id, emoji) => void lan.sendReact(openPeer.id, id, emoji).catch(err => toast.error(err instanceof Error ? err.message : 'Could not react'))}
             onOpenFile={openFile}
@@ -288,7 +290,7 @@ function LanAppInner() {
             onErase={() => lan.eraseLocal().then(() => toast('Deleted on this phone')).catch(err => toast.error(err instanceof Error ? err.message : 'Could not delete'))}
           />
         ) : tab === 'files' ? (
-          <FilesView messages={lan.messages} peers={lan.peers} transfers={Object.values(lan.transfers)} now={now} onCancel={id => lan.cancelTransfer(id)} onOpen={(id, msgId) => openAt(id, msgId)} onOpenFile={openFile} onSaveFile={saveFile}
+          <FilesView messages={lan.messages} peers={lan.peers} transfers={Object.values(lan.transfers)} now={now} onCancel={id => lan.cancelTransfer(id)} onPause={lan.nativeFiles ? lan.pauseTransfer : undefined} onResume={lan.nativeFiles ? lan.resumeTransfer : undefined} onOpen={(id, msgId) => openAt(id, msgId)} onOpenFile={openFile} onSaveFile={saveFile}
             onDelete={(peerId, id, everyone) => { lan.deleteMessage(peerId, id, everyone); toast('Deleted', { id: 'deleted', duration: UNDO_MS - 500, action: { label: 'Undo', onClick: () => lan.undoDelete(id) } }); }}
             onShare={target => void lan.share(target).catch(err => toast.error(err instanceof Error ? err.message : 'Could not share'))} />
         ) : (
@@ -678,7 +680,7 @@ function WifiPill({ ready, count }: { ready: boolean; count: number }) {
 /* ── Chat ───────────────────────────────────────────────────────────────── */
 
 function ChatView({
-  peer, messages, typing, transfers, waiting, now, onBack, onSend, onTyping, onFile, onCancel, onDelete, onRetry, onReact, onOpenFile, onEdit, onSaveFile, onShareFile, onPick, myId, onBlock, jumpId, onJumped, onReadClip, onForward,
+  peer, messages, typing, transfers, waiting, now, onBack, onSend, onTyping, onFile, onCancel, onPause, onResume, onDelete, onRetry, onReact, onOpenFile, onEdit, onSaveFile, onShareFile, onPick, myId, onBlock, jumpId, onJumped, onReadClip, onForward,
   onNudge, nudgeWait, peerAlerts, onPeerAlerts,
 }: {
   onEdit: (id: string, text: string) => void;
@@ -699,6 +701,8 @@ function ChatView({
   onTyping: (on: boolean) => void;
   onFile: (file: File, ms?: number) => void;
   onCancel: (id: string) => void;
+  onPause?: (id: string) => void;
+  onResume?: (id: string) => void;
   onDelete: (id: string, everyone: boolean) => void;
   onRetry: (id: string) => void;
   onReact: (id: string, emoji: string) => void;
@@ -1134,7 +1138,7 @@ function ChatView({
         )}
         {transfers.map(transfer => (
           <div key={transfer.id} className={`mt-2.5 flex ${transfer.mine ? 'justify-end' : 'justify-start'}`}>
-            <TransferCard transfer={transfer} now={now} onCancel={() => onCancel(transfer.id)} />
+            <TransferCard transfer={transfer} now={now} onCancel={() => onCancel(transfer.id)} onPause={onPause && (() => onPause(transfer.id))} onResume={onResume && (() => onResume(transfer.id))} />
           </div>
         ))}
         {q && shown.length === 0 && <p className="nx-label pt-16 text-center" style={{ color: 'var(--faint)' }}>No results for “{query.trim()}”</p>}
@@ -1353,13 +1357,15 @@ const FILE_EMPTY: Record<FileTab, { icon: IconName; title: string; body: string 
 };
 
 function FilesView({
-  messages, peers, transfers, now, onCancel, onOpen, onOpenFile, onSaveFile, onDelete, onShare,
+  messages, peers, transfers, now, onCancel, onPause, onResume, onOpen, onOpenFile, onSaveFile, onDelete, onShare,
 }: {
   messages: Record<string, LanMessage[]>;
   peers: LanPeer[];
   transfers: LanTransfer[];
   now: number;
   onCancel: (id: string) => void;
+  onPause?: (id: string) => void;
+  onResume?: (id: string) => void;
   onOpen: (id: string, msgId?: string) => void;
   onOpenFile: (id: string) => void;
   onSaveFile: (id: string) => void;
@@ -1404,7 +1410,7 @@ function FilesView({
           </div>
         </div>
       </div>
-      {transfers.length > 0 && <div className="space-y-2 px-5 pt-3">{transfers.map(transfer => <TransferCard key={transfer.id} transfer={transfer} now={now} onCancel={() => onCancel(transfer.id)} wide />)}</div>}
+      {transfers.length > 0 && <div className="space-y-2 px-5 pt-3">{transfers.map(transfer => <TransferCard key={transfer.id} transfer={transfer} now={now} onCancel={() => onCancel(transfer.id)} onPause={onPause && (() => onPause(transfer.id))} onResume={onResume && (() => onResume(transfer.id))} wide />)}</div>}
 
       {count === 0 ? (
         <div className="nexus-rise flex flex-col items-center px-8 pb-8 pt-[10vh] text-center">
@@ -1494,9 +1500,10 @@ function SectionLabel({ children }: { children: React.ReactNode }) {
   return <p className="nx-label px-5 pb-3 pt-7" style={{ color: 'var(--ink-faint)' }}>{children}</p>;
 }
 
-function TransferCard({ transfer, now, onCancel, wide }: { transfer: LanTransfer; now: number; onCancel: () => void; wide?: boolean }) {
+function TransferCard({ transfer, now, onCancel, onPause, onResume, wide }: { transfer: LanTransfer; now: number; onCancel: () => void; onPause?: () => void; onResume?: () => void; wide?: boolean }) {
   const pct = transfer.size ? Math.min(100, (transfer.sent / transfer.size) * 100) : 0;
-  const speed = transfer.speed || 0;
+  const paused = !!transfer.paused;
+  const speed = paused ? 0 : transfer.speed || 0;
   const left = speed > 0 && transfer.size > transfer.sent ? (transfer.size - transfer.sent) / speed : 0;
   return (
     <div className={`${wide ? 'w-full' : 'w-[78%]'} rounded-[20px] p-3`} style={{ background: 'var(--fill)' }} role="progressbar" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100} aria-label={`${transfer.mine ? 'Sending' : 'Receiving'} ${transfer.name}`}>
@@ -1510,8 +1517,11 @@ function TransferCard({ transfer, now, onCancel, wide }: { transfer: LanTransfer
         </span>
         <span className="min-w-0 flex-1">
           <span className="block truncate text-[16px]">{transfer.name}</span>
-          <span className="nx-micro mt-1 block tabular-nums" style={{ color: 'var(--faint)' }}>{formatSize(transfer.sent)} of {formatSize(transfer.size)}{speed > 0 ? ` · ${formatSize(speed)}/s` : ''}{left ? ` · ${formatVoice(left * 1000)} left` : ''}</span>
+          <span className="nx-micro mt-1 block tabular-nums" style={{ color: 'var(--faint)' }}>{paused ? 'Paused · ' : ''}{formatSize(transfer.sent)} of {formatSize(transfer.size)}{speed > 0 ? ` · ${formatSize(speed)}/s` : ''}{left ? ` · ${formatVoice(left * 1000)} left` : ''}</span>
         </span>
+        {(paused ? onResume : onPause) && (
+          <button type="button" onClick={paused ? onResume : onPause} aria-label={paused ? 'Resume transfer' : 'Pause transfer'} className="nexus-press -my-1 flex h-11 w-11 items-center justify-center" style={{ color: 'var(--ink)' }}><Icon name={paused ? 'play' : 'pause'} size={18} /></button>
+        )}
         <button type="button" onClick={onCancel} aria-label="Cancel transfer" className="nexus-press -my-1 flex h-11 w-11 items-center justify-center" style={{ color: 'var(--ink)' }}><Icon name="close" size={18} /></button>
       </div>
     </div>

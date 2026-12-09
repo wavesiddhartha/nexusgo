@@ -83,6 +83,9 @@ export interface LanTransfer {
   id: string; peerId: string; name: string; sent: number; size: number; t0: number; mine: boolean;
   /** Smoothed bytes per second, and when/where it was last sampled. */
   speed?: number; at?: number; from?: number;
+  /** Paused by either phone; resumes from the bytes already received. */
+  paused?: boolean;
+  pausedAt?: number;
 }
 
 const UI_URL = 'ws://127.0.0.1:49720';
@@ -107,7 +110,7 @@ const CACHE_KEY = 'nexus.lan.cache.v1';
 const BLOCK_KEY = 'nexus.blocked.v1';
 
 type NativeLan = {
-  getState(): Promise<{ me: LanMe; peers: LanPeer[]; history?: LanEvent[] }>;
+  getState(): Promise<{ me: LanMe; peers: LanPeer[]; history?: LanEvent[]; paused?: LanEvent[] }>;
   rename(opts: { name: string }): Promise<void>;
   sendChat(opts: { peerId: string; text: string; id?: string; reply?: LanReply }): Promise<void>;
   settings(): Promise<LanSettings>;
@@ -125,6 +128,8 @@ type NativeLan = {
   filePart(opts: { peerId: string; id: string; data: string; at: number }): Promise<void>;
   fileEnd(opts: { peerId: string; id: string; name: string; mime: string; size: number; ms?: number; thumb?: string; data?: string }): Promise<void>;
   fileCancel(opts: { peerId: string; id: string }): Promise<void>;
+  pauseTransfer(opts: { peerId: string; id: string }): Promise<void>;
+  resumeTransfer(opts: { peerId: string; id: string }): Promise<void>;
   pair(opts: { id: string; name: string; host: string; port: number }): Promise<void>;
   react(opts: { peerId: string; id: string; emoji: string }): Promise<void>;
   profile(opts: { about?: string; avatar?: string }): Promise<void>;
@@ -248,11 +253,21 @@ export function useLan() {
       });
       return;
     }
+    if (ev.type === 'file-paused' && ev.peerId && ev.id) {
+      const id = ev.id;
+      setTransfers(prev => {
+        const old = prev[id];
+        return { ...prev, [id]: { id, peerId: ev.peerId!, name: ev.name || old?.name || 'file', sent: ev.sent ?? old?.sent ?? 0, size: ev.size || old?.size || 0, t0: old?.t0 || Date.now(), mine: !!ev.mine, paused: true, pausedAt: Date.now() } };
+      });
+      return;
+    }
     if (ev.type === 'file-progress' && ev.peerId) {
       const id = ev.id || `down-${ev.peerId}`;
       setTransfers(prev => {
         const old = prev[id];
         const now = Date.now();
+        // Bytes still in flight when a pause lands must not flip the card back to moving.
+        if (old?.paused && now - (old.pausedAt || 0) < 1500) return prev;
         const sent = ev.sent || 0;
         // Speed is measured between updates and smoothed, so a resumed file or a pause doesn't skew the estimate.
         let speed = old?.speed || 0;
@@ -410,6 +425,8 @@ export function useLan() {
       if (stop) return true;
       apply({ type: 'state', me: state.me, peers: state.peers });
       if (state.history?.length) apply({ type: 'history', messages: state.history });
+      // Sends paused before the app closed come back as paused cards.
+      state.paused?.forEach(item => apply({ ...item, type: 'file-paused' }));
       return true;
     };
     const bootDesktop = () => {
@@ -593,6 +610,22 @@ export function useLan() {
     const transfer = transfers[id];
     if (transfer) void sendRaw({ type: 'file-cancel', peerId: transfer.peerId, id }).catch(() => undefined);
     setTransfers(prev => { const next = { ...prev }; delete next[id]; return next; });
+  };
+
+  /** Pause or resume a transfer either phone is sending. Native only; the receiver's partial file is kept. */
+  const pauseTransfer = (id: string) => {
+    const transfer = transfersRef.current[id];
+    const Native = nativeApi.current;
+    if (!transfer || !Native) return;
+    setTransfers(prev => prev[id] ? { ...prev, [id]: { ...prev[id], paused: true, pausedAt: Date.now(), speed: 0 } } : prev);
+    void Native.pauseTransfer({ peerId: transfer.peerId, id }).catch(() => undefined);
+  };
+  const resumeTransfer = (id: string) => {
+    const transfer = transfersRef.current[id];
+    const Native = nativeApi.current;
+    if (!transfer || !Native) return;
+    setTransfers(prev => prev[id] ? { ...prev, [id]: { ...prev[id], paused: false, pausedAt: 0, speed: 0, at: Date.now(), from: prev[id].sent } } : prev);
+    void Native.resumeTransfer({ peerId: transfer.peerId, id }).catch(() => undefined);
   };
 
   const markReadLocal = (peerId: string) => {
@@ -814,7 +847,7 @@ export function useLan() {
   return {
     me, peers: peers.filter(peer => !blockedIds.includes(peer.id)), blockedPeers: peers.filter(peer => blockedIds.includes(peer.id)), blockedIds, messages, ready, started, demo, transfers, typing, nativeFiles,
     waiting: [...waiting, ...Object.values(nativeWaiting)],
-    rename, sendChat, pickFile, retryMessage, sendTyping, sendFile, cancelTransfer, sendReact, sendAbout, sendAvatar, sendReceipt, deleteMessage, undoDelete, openFile, editMessage, saveToDevice, clearChat, unblock, setMute, storage, clearCache, share,
+    rename, sendChat, pickFile, retryMessage, sendTyping, sendFile, cancelTransfer, pauseTransfer, resumeTransfer, sendReact, sendAbout, sendAvatar, sendReceipt, deleteMessage, undoDelete, openFile, editMessage, saveToDevice, clearChat, unblock, setMute, storage, clearCache, share,
     requestNotifications, eraseLocal, subscribe, watch, block, localNetworkAllowed, readClip, pendingShare, sendToMany, clearShare,
     settings, setSound, previewSound, setAlerts, setPeerAlerts, nudge, dismissAlert, isNative: () => native.current,
   };

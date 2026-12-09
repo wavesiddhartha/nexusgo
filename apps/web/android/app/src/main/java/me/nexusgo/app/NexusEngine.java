@@ -183,6 +183,14 @@ public final class NexusEngine {
     private static final Map<String, java.util.concurrent.CompletableFuture<Long>> offsetWait = new ConcurrentHashMap<>();
     private static final Map<String, Socket> outStreams = new ConcurrentHashMap<>();
     private static final java.util.Set<String> cancelledOut = ConcurrentHashMap.newKeySet();
+    /** Sends the user paused. The worker parks until resumed or cancelled. */
+    private static final java.util.Set<String> pausedOut = ConcurrentHashMap.newKeySet();
+    /** Sends with a live worker thread, so a resume after restart doesn't start a second one. */
+    private static final java.util.Set<String> runningOut = ConcurrentHashMap.newKeySet();
+    /** Incoming files the sender paused: keep the card as "Paused" instead of clearing it. */
+    private static final java.util.Set<String> pausedIn = ConcurrentHashMap.newKeySet();
+    private static final Map<String, Long> outSent = new ConcurrentHashMap<>();
+    private static OutQueue outQueue = new OutQueue();
     /** Peers this device blocked: no link, no messages, hidden from the list. Kept until "Delete all my data". */
     private static final java.util.Set<String> blocked = ConcurrentHashMap.newKeySet();
 
@@ -198,6 +206,7 @@ public final class NexusEngine {
         loadBlocked();
         loadHistory();
         loadOutbox();
+        outQueue = OutQueue.fromJson(prefs().getString("outq", ""));
         channels();
         PowerManager pm = (PowerManager) app.getSystemService(Context.POWER_SERVICE);
         if (pm != null) {
@@ -206,6 +215,7 @@ public final class NexusEngine {
         }
         executor.execute(NexusEngine::startTcp);
         executor.execute(NexusEngine::startUdp);
+        executor.execute(NexusEngine::resumeQueued);
         Log.i(TAG, "identity " + myName + " " + myId);
     }
 
@@ -218,6 +228,7 @@ public final class NexusEngine {
     static JSObject getState() {
         JSObject ret = stateEvent();
         ret.put("history", historyArray());
+        ret.put("paused", pausedArray());
         return ret;
     }
 
@@ -813,6 +824,9 @@ public final class NexusEngine {
     static void fileCancel(String peerId, String id) {
         if (id != null) {
             cancelledOut.add(id);
+            pausedOut.remove(id);
+            pausedIn.remove(id);
+            if (outQueue.remove(id)) saveOutQueue();
             dropSent(sentCopies.remove(id));
             Socket out = outStreams.remove(id);
             if (out != null) try { out.close(); } catch (Exception ignored) {}
@@ -1258,8 +1272,33 @@ public final class NexusEngine {
                 finishIncoming(peer, msg.optString("id"));
                 return;
             }
+            if ("file-pause".equals(type)) {
+                // The sender paused. Keep the partial; show a paused card at what we already have.
+                String pid = safeId(msg.optString("id"));
+                pausedIn.add(pid);
+                Incoming file = incoming.get(pid);
+                long have = file != null ? file.have : new File(partDir(), "nx-" + pid).length();
+                JSObject ev = new JSObject();
+                ev.put("type", "file-paused");
+                ev.put("peerId", peer.id);
+                ev.put("id", pid);
+                ev.put("name", file != null ? file.name : msg.optString("name", "file"));
+                ev.put("size", file != null ? file.size : msg.optLong("size"));
+                ev.put("sent", have);
+                ev.put("mine", false);
+                emit(ev);
+                return;
+            }
+            if ("file-hold".equals(type)) { pauseSend(msg.optString("id")); return; }
+            if ("file-go".equals(type)) { resumeSend(msg.optString("id")); return; }
             if ("file-cancel".equals(type)) {
+                pausedIn.remove(msg.optString("id"));
                 Incoming file = incoming.remove(msg.optString("id"));
+                if (file == null) {
+                    // A paused file has no open handle; drop its partial now rather than in a week.
+                    String cid = safeId(msg.optString("id"));
+                    if (!cid.isEmpty()) { new File(partDir(), "nx-" + cid).delete(); new File(partDir(), "nx-" + cid + ".meta").delete(); }
+                }
                 if (file != null) closeIncoming(file, true);
                 JSObject ev = new JSObject();
                 ev.put("type", "file-cancelled");
@@ -1342,6 +1381,7 @@ public final class NexusEngine {
                 return;
             }
         }
+        pausedIn.remove(id);
         Incoming file = new Incoming();
         file.peerId = peer.id;
         file.sum = msg.optBoolean("sum", false);
@@ -1777,6 +1817,7 @@ public final class NexusEngine {
         if (incoming.remove(id) == null) return;
         closeIncoming(file, false);
         holdWake(false);
+        if (pausedIn.contains(id)) return; // the paused card stays
         JSObject ev = new JSObject();
         ev.put("type", "file-cancelled");
         ev.put("peerId", file.peerId);
@@ -1837,6 +1878,10 @@ public final class NexusEngine {
         final String fName = name;
         final String fMime = mime;
         final long fSize = size;
+        OutQueue.Entry entry = new OutQueue.Entry();
+        entry.id = id; entry.peerId = peerId; entry.uri = uri.toString(); entry.name = name; entry.mime = mime; entry.size = size;
+        outQueue.put(entry);
+        saveOutQueue();
         executor.execute(() -> streamWithRetry(peerId, id, uri, fName, fMime, fSize));
         JSObject ret = new JSObject();
         ret.put("id", id);
@@ -1847,6 +1892,17 @@ public final class NexusEngine {
     }
 
     private static void streamWithRetry(String peerId, String id, Uri uri, String name, String mime, long knownSize) {
+        if (!runningOut.add(id)) return;
+        try {
+            streamLoop(peerId, id, uri, name, mime, knownSize);
+        } finally {
+            runningOut.remove(id);
+            outSent.remove(id);
+            if (!pausedOut.contains(id) && outQueue.remove(id)) saveOutQueue();
+        }
+    }
+
+    private static void streamLoop(String peerId, String id, Uri uri, String name, String mime, long knownSize) {
         long size = knownSize;
         try {
             if (size < 0) size = countBytes(uri);
@@ -1856,6 +1912,11 @@ public final class NexusEngine {
         }
         int damaged = 0;
         for (int attempt = 1; attempt <= 8 && !cancelledOut.contains(id); attempt++) {
+            if (pausedOut.contains(id)) {
+                if (!parkPaused(peerId, id, name, size)) return;
+                attempt = 0; // a resume starts fresh
+                continue;
+            }
             try {
                 streamOnce(peerId, id, uri, name, mime, size);
                 return;
@@ -1864,6 +1925,7 @@ public final class NexusEngine {
                 return;
             } catch (Exception e) {
                 if (cancelledOut.remove(id)) return;
+                if (pausedOut.contains(id)) { attempt--; continue; }
                 if (e instanceof ChecksumMismatch && ++damaged >= 3) {
                     failOut(peerId, id, name, name + " kept arriving damaged. Check the Wi-Fi connection and try again.");
                     return;
@@ -1878,11 +1940,116 @@ public final class NexusEngine {
                 Peer peer = peers.get(peerId);
                 long until = System.currentTimeMillis() + 30L * 60_000L;
                 sleep(1500);
-                while (peer != null && !authed(peer) && !cancelledOut.contains(id) && System.currentTimeMillis() < until) sleep(1000);
+                while (peer != null && !authed(peer) && !cancelledOut.contains(id) && !pausedOut.contains(id) && System.currentTimeMillis() < until) sleep(1000);
                 emitWaiting(peerId, id, name, false);
             }
         }
         if (!cancelledOut.remove(id)) failOut(peerId, id, name, "Could not send " + name);
+    }
+
+    /** Waits while paused. Returns false if the send was cancelled meanwhile. */
+    private static boolean parkPaused(String peerId, String id, String name, long size) {
+        Long sent = outSent.get(id);
+        OutQueue.Entry entry = outQueue.get(id);
+        long at = sent != null ? sent : entry != null ? entry.sent : 0;
+        emitPaused(peerId, id, name, at, size);
+        while (pausedOut.contains(id) && !cancelledOut.contains(id)) sleep(400);
+        if (cancelledOut.remove(id)) return false;
+        // Wait for the link before trying, so a resume while offline doesn't burn attempts.
+        Peer peer = peers.get(peerId);
+        while (peer != null && !authed(peer) && !cancelledOut.contains(id) && !pausedOut.contains(id)) sleep(1000);
+        return !cancelledOut.remove(id);
+    }
+
+    private static void emitPaused(String peerId, String id, String name, long sent, long size) {
+        JSObject ev = new JSObject();
+        ev.put("type", "file-paused");
+        ev.put("peerId", peerId);
+        ev.put("id", id);
+        ev.put("name", name);
+        ev.put("sent", sent);
+        ev.put("size", size);
+        ev.put("mine", true);
+        emit(ev);
+    }
+
+    private static void saveOutQueue() {
+        if (app != null) prefs().edit().putString("outq", outQueue.toJson()).apply();
+    }
+
+    private static JSONArray pausedArray() {
+        JSONArray arr = new JSONArray();
+        for (OutQueue.Entry e : outQueue.all()) {
+            if (!e.paused) continue;
+            try {
+                Long live = outSent.get(e.id);
+                arr.put(new JSONObject().put("id", e.id).put("peerId", e.peerId).put("name", e.name)
+                    .put("size", e.size).put("sent", live != null ? live : e.sent).put("mine", true));
+            } catch (Exception ignored) {}
+        }
+        return arr;
+    }
+
+    /** Pauses a send from this phone, or asks the other phone to pause one it is sending. */
+    static void pauseTransfer(String peerId, String id) {
+        if (id == null || id.isEmpty()) return;
+        if (outQueue.get(id) != null) { pauseSend(id); return; }
+        tellPeer(peerId, "file-hold", id);
+    }
+
+    static void resumeTransfer(String peerId, String id) {
+        if (id == null || id.isEmpty()) return;
+        if (outQueue.get(id) != null) { resumeSend(id); return; }
+        tellPeer(peerId, "file-go", id);
+    }
+
+    private static void tellPeer(String peerId, String type, String id) {
+        Peer peer = peers.get(peerId);
+        if (peer == null || !authed(peer)) return;
+        try { write(peer.link, new JSONObject().put("type", type).put("id", id)); } catch (Exception ignored) {}
+    }
+
+    private static void pauseSend(String id) {
+        OutQueue.Entry entry = outQueue.get(id);
+        if (entry == null || !pausedOut.add(id)) return;
+        Long sent = outSent.get(id);
+        outQueue.setPaused(id, true, sent == null ? -1 : sent);
+        saveOutQueue();
+        // Tell the receiver first so it keeps a "Paused" card, then close the stream; the partial stays.
+        Peer peer = peers.get(entry.peerId);
+        if (peer != null && authed(peer)) {
+            try {
+                write(peer.link, new JSONObject().put("type", "file-pause").put("id", id)
+                    .put("name", entry.name).put("size", entry.size));
+            } catch (Exception ignored) {}
+        }
+        Socket out = outStreams.remove(id);
+        if (out != null) try { out.close(); } catch (Exception ignored) {}
+        if (!runningOut.contains(id)) emitPaused(entry.peerId, id, entry.name, entry.sent, entry.size);
+    }
+
+    private static void resumeSend(String id) {
+        OutQueue.Entry entry = outQueue.get(id);
+        if (entry == null) return;
+        pausedOut.remove(id);
+        outQueue.setPaused(id, false, -1);
+        saveOutQueue();
+        emitProgress(entry.peerId, id, entry.name, entry.sent, entry.size, true);
+        if (!runningOut.contains(id)) {
+            Uri uri = Uri.parse(entry.uri);
+            executor.execute(() -> streamWithRetry(entry.peerId, id, uri, entry.name, entry.mime, entry.size));
+        }
+    }
+
+    /** After a restart: paused sends wait for a tap; interrupted ones carry on from the receiver's offset. */
+    private static void resumeQueued() {
+        for (OutQueue.Entry e : outQueue.all()) {
+            if (peers.get(e.peerId) == null) { outQueue.remove(e.id); continue; }
+            if (e.paused) { pausedOut.add(e.id); continue; }
+            Uri uri = Uri.parse(e.uri);
+            executor.execute(() -> streamWithRetry(e.peerId, e.id, uri, e.name, e.mime, e.size));
+        }
+        saveOutQueue();
     }
 
     private static void failOut(String peerId, String id, String name, String text) {
@@ -1930,7 +2097,8 @@ public final class NexusEngine {
             offsetWait.remove(id);
         }
         if (have == -2) throw new NoRoom();
-        if (have < 0 || have > size) have = 0;
+        have = OutQueue.resumeFrom(have, size);
+        outSent.put(id, have);
         holdWake(true);
         Socket socket = new Socket();
         try {
@@ -1959,6 +2127,7 @@ public final class NexusEngine {
                 }
                 while (sent < size) {
                     if (cancelledOut.contains(id)) throw new java.io.IOException("Cancelled");
+                    if (pausedOut.contains(id)) throw new java.io.IOException("Paused");
                     int n = in.read(buf, 0, (int) Math.min(buf.length, size - sent));
                     if (n < 0) break;
                     os.write(buf, 0, n);
@@ -1966,6 +2135,7 @@ public final class NexusEngine {
                     sent += n;
                     long now = System.currentTimeMillis();
                     if (now - lastEmit > 250) {
+                        outSent.put(id, sent);
                         lastEmit = now;
                         emitProgress(peerId, id, name, sent, size, true);
                     }

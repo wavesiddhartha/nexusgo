@@ -441,6 +441,18 @@ public class NexusLanPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void pauseTransfer(PluginCall call) {
+        NexusEngine.pauseTransfer(call.getString("peerId"), call.getString("id"));
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void resumeTransfer(PluginCall call) {
+        NexusEngine.resumeTransfer(call.getString("peerId"), call.getString("id"));
+        call.resolve();
+    }
+
+    @PluginMethod
     public void fileCancel(PluginCall call) {
         NexusEngine.fileCancel(call.getString("peerId"), call.getString("id"));
         call.resolve();

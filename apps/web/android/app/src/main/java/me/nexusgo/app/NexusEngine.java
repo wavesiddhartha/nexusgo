@@ -1102,6 +1102,7 @@ public final class NexusEngine {
                     if (host == null) host = "";
                     host = host.replace("/", "");
                     Peer peer = acceptBeacon(msg, host);
+                    if (peer != null) heardRoom(peer, msg.optJSONObject("room"));
                     if (peer != null) {
                         // Answer a new neighbour's beacon right away (once, unicast) so it finds us now, not on our next 2 s tick.
                         long now = System.currentTimeMillis();
@@ -1144,6 +1145,21 @@ public final class NexusEngine {
                         try { write(peer.link, new JSONObject().put("type", "ping")); } catch (Exception ignored) {}
                     }
                 }
+                announceRoom(false);
+                boolean roomsChanged;
+                String lostRoom = null;
+                synchronized (rooms) {
+                    roomsChanged = rooms.expire(now);
+                    if (rooms.hostGone(now)) { lostRoom = rooms.joinedId; rooms.leave(); roomsChanged = true; }
+                }
+                if (lostRoom != null) {
+                    JSObject closed = new JSObject();
+                    closed.put("type", "room-closed");
+                    closed.put("room", lostRoom);
+                    closed.put("reason", "lost");
+                    emit(closed);
+                }
+                if (roomsChanged) emitRooms();
                 for (Peer peer : peers.values()) {
                     boolean online = authed(peer) || (peer.verified && now - peer.seen < ONLINE_MS);
                     if (peer.online != online) {
@@ -1252,6 +1268,7 @@ public final class NexusEngine {
             link.peer.link = null;
             link.peer.online = false;
             pauseIncoming(link.peer.id);
+            roomUnlinked(link.peer);
             emitState();
         }
         try { socket.close(); } catch (Exception ignored) {}
@@ -1356,6 +1373,7 @@ public final class NexusEngine {
         flush(link.peer);
         resendUnacked(link.peer);
         sendTrace(link.peer);
+        roomLinked(link.peer);
         emitState();
     }
 
@@ -1364,6 +1382,7 @@ public final class NexusEngine {
         try {
             String type = msg.optString("type");
             if ("trace".equals(type)) { onTrace(peer, msg); return; }
+            if (type.startsWith("room-")) { onRoom(peer, msg); return; }
             if ("rename".equals(type)) {
                 String previous = peer.name;
                 applyRev(peer, msg.optString("name"), msg.optInt("rev"), previous, peer.rev);
@@ -2831,6 +2850,395 @@ public final class NexusEngine {
         return arr;
     }
 
+    // ---- Rooms: a host-relayed group chat announced in the discovery beacon ----
+
+    static final RoomState rooms = new RoomState();
+
+    private static JSONObject roomFrame(String type, String roomId) throws Exception {
+        return new JSONObject().put("type", type).put("room", roomId);
+    }
+
+    private static void sendQuiet(Peer peer, JSONObject msg) {
+        if (peer == null || !authed(peer)) return;
+        try { write(peer.link, msg); } catch (Exception e) { Log.i(TAG, "room write " + e.getMessage()); }
+    }
+
+    private static void heardRoom(Peer host, JSONObject room) {
+        boolean changed;
+        synchronized (rooms) {
+            int before = rooms.nearby.size();
+            if (room == null) {
+                rooms.forgetHost(host.id);
+            } else {
+                RoomState.Nearby old = rooms.nearby.get(room.optString("id"));
+                String oldKey = old == null ? "" : old.name + old.count;
+                rooms.heard(room.optString("id"), room.optString("name"), host.id, host.name, room.optInt("count", 1), System.currentTimeMillis());
+                RoomState.Nearby now = rooms.nearby.get(room.optString("id"));
+                if (now != null && !(now.name + now.count).equals(oldKey)) { emitRoomsLater(); return; }
+            }
+            changed = rooms.nearby.size() != before;
+        }
+        if (changed) emitRooms();
+    }
+
+    /**
+     * Also announce the room over every proved link: UDP broadcast is often filtered (client isolation,
+     * multicast-off routers, emulators), while linked phones can always hear it this way.
+     */
+    private static void announceRoom(boolean only) {
+        JSONObject msg;
+        try {
+            synchronized (rooms) {
+                if (!rooms.hosting()) return;
+                msg = roomFrame("room-announce", rooms.hostedId).put("name", rooms.hostedName).put("count", rooms.count());
+            }
+        } catch (Exception e) { return; }
+        for (Peer p : peers.values()) if (!isBlocked(p.id)) sendQuiet(p, msg);
+    }
+
+    private static void emitRoomsLater() { executor.execute(NexusEngine::emitRooms); }
+
+    static JSObject roomsJson() {
+        JSObject out = new JSObject();
+        try {
+            synchronized (rooms) {
+                JSArray near = new JSArray();
+                for (RoomState.Nearby n : rooms.nearby.values()) {
+                    if (n.id.equals(rooms.joinedId) || n.id.equals(rooms.hostedId)) continue;
+                    if (isBlocked(n.hostId)) continue;
+                    JSObject r = new JSObject();
+                    r.put("id", n.id); r.put("name", n.name); r.put("host", n.hostId); r.put("hostName", n.hostName); r.put("count", n.count);
+                    near.put(r);
+                }
+                out.put("nearby", near);
+                if (rooms.hosting()) {
+                    JSObject r = new JSObject();
+                    r.put("id", rooms.hostedId); r.put("name", rooms.hostedName); r.put("host", myId); r.put("hostName", myName);
+                    r.put("mine", true);
+                    JSArray members = new JSArray();
+                    members.put(new JSObject().put("id", myId).put("name", myName).put("host", true));
+                    for (java.util.Map.Entry<String, String> m : rooms.members.entrySet()) members.put(new JSObject().put("id", m.getKey()).put("name", m.getValue()));
+                    r.put("members", members);
+                    out.put("current", r);
+                } else if (rooms.joined()) {
+                    JSObject r = new JSObject();
+                    r.put("id", rooms.joinedId); r.put("name", rooms.joinedName); r.put("host", rooms.joinedHost);
+                    Peer host = peers.get(rooms.joinedHost);
+                    r.put("hostName", host == null ? "" : host.name);
+                    r.put("connected", host != null && authed(host));
+                    r.put("pending", rooms.joinedMembers.isEmpty());
+                    JSArray members = new JSArray();
+                    for (String[] m : rooms.joinedMembers) {
+                        JSObject one = new JSObject().put("id", m[0]).put("name", m[0].equals(myId) ? myName : m[1]);
+                        if (m[0].equals(rooms.joinedHost)) one.put("host", true);
+                        members.put(one);
+                    }
+                    r.put("members", members);
+                    out.put("current", r);
+                }
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "rooms json " + e.getMessage());
+        }
+        return out;
+    }
+
+    static void emitRooms() {
+        JSObject ev = roomsJson();
+        ev.put("type", "rooms");
+        emit(ev);
+    }
+
+    static JSObject roomCreate(String rawName) throws Exception {
+        String name = RoomState.cleanRoomName(rawName);
+        if (name.isEmpty()) throw new IllegalArgumentException("Give the room a name");
+        if (tcpPort <= 0) throw new IllegalStateException("Connect to Wi-Fi to start a room");
+        roomLeave();
+        roomEnd();
+        synchronized (rooms) { rooms.host(randomHex(6), name); }
+        burst = 4; // announce it on the next few fast ticks
+        announceRoom(true);
+        emitRooms();
+        return roomsJson();
+    }
+
+    static JSObject roomEnd() {
+        List<Peer> tell = new ArrayList<>();
+        String id;
+        synchronized (rooms) {
+            if (!rooms.hosting()) return roomsJson();
+            id = rooms.hostedId;
+            for (String m : rooms.members.keySet()) { Peer p = peers.get(m); if (p != null) tell.add(p); }
+            rooms.endHosting();
+        }
+        for (Peer p : tell) { try { sendQuiet(p, roomFrame("room-end", id)); } catch (Exception ignored) {} }
+        try {
+            JSONObject gone = roomFrame("room-announce", id).put("gone", true);
+            for (Peer p : peers.values()) sendQuiet(p, gone);
+        } catch (Exception ignored) {}
+        emitRooms();
+        return roomsJson();
+    }
+
+    static JSObject roomJoin(String roomId) throws Exception {
+        RoomState.Nearby n;
+        synchronized (rooms) { n = rooms.nearby.get(roomId); }
+        if (n == null) throw new IllegalArgumentException("That room isn't nearby any more");
+        Peer host = peers.get(n.hostId);
+        if (host == null || !host.verified) throw new IllegalArgumentException("Can't reach the room's host");
+        if (isBlocked(host.id)) throw new IllegalArgumentException("You blocked this room's host");
+        roomEnd();
+        roomLeave();
+        synchronized (rooms) { rooms.join(roomId, host.id, n.name); }
+        if (authed(host)) sendQuiet(host, roomFrame("room-join", roomId).put("name", myName));
+        else tryLink(host); // roomLinked sends the join once the link is proved
+        emitRooms();
+        return roomsJson();
+    }
+
+    static JSObject roomLeave() {
+        Peer host;
+        String id;
+        synchronized (rooms) {
+            if (!rooms.joined()) return roomsJson();
+            id = rooms.joinedId;
+            host = peers.get(rooms.joinedHost);
+            rooms.leave();
+        }
+        try { sendQuiet(host, roomFrame("room-leave", id)); } catch (Exception ignored) {}
+        emitRooms();
+        return roomsJson();
+    }
+
+    /** Everyone else in my current room: my members when I host, otherwise the host and the other members. */
+    private static List<String> roomOthers() {
+        List<String> out = new ArrayList<>();
+        synchronized (rooms) {
+            if (rooms.hosting()) out.addAll(rooms.members.keySet());
+            else if (rooms.joined()) {
+                out.add(rooms.joinedHost);
+                for (String[] m : rooms.joinedMembers) if (!m[0].equals(myId) && !m[0].equals(rooms.joinedHost)) out.add(m[0]);
+            }
+        }
+        return out;
+    }
+
+    private static String currentRoom() {
+        synchronized (rooms) { return rooms.hosting() ? rooms.hostedId : rooms.joinedId; }
+    }
+
+    private static JSObject roomEvent(JSONObject msg, boolean mine) throws Exception {
+        JSObject ev = new JSObject();
+        ev.put("type", "room-msg");
+        ev.put("room", msg.optString("room"));
+        ev.put("peerId", "room:" + msg.optString("room"));
+        ev.put("id", msg.optString("id"));
+        ev.put("text", msg.optString("text"));
+        ev.put("from", msg.optString("from"));
+        ev.put("name", msg.optString("name"));
+        ev.put("ts", msg.optLong("ts"));
+        ev.put("mine", mine);
+        JSONObject file = msg.optJSONObject("file");
+        if (file != null) ev.put("file", new JSObject(file.toString()));
+        return ev;
+    }
+
+    static JSObject roomSend(String text) throws Exception {
+        String clean = text == null ? "" : text.trim();
+        if (clean.isEmpty()) throw new IllegalArgumentException("Nothing to send");
+        if (clean.length() > 8000) clean = clean.substring(0, 8000);
+        String room = currentRoom();
+        if (room.isEmpty()) throw new IllegalStateException("You're not in a room");
+        JSONObject msg = roomFrame("room-msg", room)
+            .put("id", randomHex(8)).put("text", clean).put("from", myId).put("name", myName).put("ts", System.currentTimeMillis());
+        boolean hosting;
+        synchronized (rooms) { hosting = rooms.hosting(); if (hosting) rooms.firstSeen(msg.getString("id")); }
+        if (hosting) {
+            for (String m : roomOthers()) sendQuiet(peers.get(m), msg);
+        } else {
+            Peer host;
+            synchronized (rooms) { host = peers.get(rooms.joinedHost); }
+            if (host == null || !authed(host)) throw new java.io.IOException("Can't reach the room's host right now");
+            write(host.link, msg);
+        }
+        JSObject ev = roomEvent(msg, true);
+        record(ev);
+        emit(ev);
+        return ev;
+    }
+
+    /** Sends a file to every other member directly (the send-to-many fan-out), plus a room note so it shows in the room. */
+    static JSObject roomSendFile(Uri uri) throws Exception {
+        String room = currentRoom();
+        if (room.isEmpty()) throw new IllegalStateException("You're not in a room");
+        List<String> others = roomOthers();
+        if (others.isEmpty()) throw new IllegalStateException("Nobody else is in the room yet");
+        try (InputStream probe = app.getContentResolver().openInputStream(uri)) {
+            if (probe == null) throw new java.io.IOException("no stream");
+        } catch (Exception e) {
+            throw new IllegalArgumentException("Couldn't read that file. Pick it again.");
+        }
+        String msgId = randomHex(8);
+        long ts = System.currentTimeMillis();
+        JSObject first = null;
+        int sent = 0;
+        for (java.util.Map.Entry<String, Uri> job : fanOut(others, java.util.Collections.singletonList(uri))) {
+            Peer peer = peers.get(job.getKey());
+            if (peer == null || !peer.verified) continue;
+            JSObject out = sendUri(job.getKey(), job.getValue());
+            if (first == null) first = out;
+            sent++;
+            JSONObject file = new JSONObject().put("name", out.optString("name")).put("size", out.optLong("size")).put("mime", out.optString("mime")).put("fileId", out.optString("id"));
+            JSONObject note = roomFrame("room-msg", room).put("id", msgId).put("text", "").put("from", myId).put("name", myName).put("ts", ts)
+                .put("file", file).put("direct", true);
+            sendQuiet(peer, note); // reaches them as the file starts; queued files still land in their 1:1 chat
+        }
+        if (first == null) throw new java.io.IOException("Nobody in the room is reachable right now");
+        JSONObject mine = roomFrame("room-msg", room).put("id", msgId).put("text", "").put("from", myId).put("name", myName).put("ts", ts)
+            .put("file", new JSONObject().put("name", first.optString("name")).put("size", first.optLong("size")).put("mime", first.optString("mime")).put("fileId", first.optString("id")).put("count", sent));
+        JSObject ev = roomEvent(mine, true);
+        record(ev);
+        emit(ev);
+        return ev;
+    }
+
+    private static void broadcastRoomState() {
+        JSONObject msg;
+        List<String> to;
+        try {
+            synchronized (rooms) {
+                if (!rooms.hosting()) return;
+                JSONArray members = new JSONArray();
+                members.put(new JSONObject().put("id", myId).put("name", myName));
+                for (java.util.Map.Entry<String, String> m : rooms.members.entrySet()) members.put(new JSONObject().put("id", m.getKey()).put("name", m.getValue()));
+                msg = roomFrame("room-state", rooms.hostedId).put("name", rooms.hostedName).put("members", members);
+                to = new ArrayList<>(rooms.members.keySet());
+            }
+        } catch (Exception e) { return; }
+        for (String m : to) sendQuiet(peers.get(m), msg);
+        emitRooms();
+    }
+
+    private static final java.util.Set<String> roomSeen = java.util.Collections.synchronizedSet(new java.util.LinkedHashSet<>());
+
+    private static void onRoom(Peer peer, JSONObject msg) throws Exception {
+        String type = msg.optString("type");
+        String room = msg.optString("room");
+        if (!RoomState.validRoomId(room)) return;
+        switch (type) {
+            case "room-announce": {
+                if (msg.optBoolean("gone")) {
+                    boolean had;
+                    synchronized (rooms) { RoomState.Nearby n = rooms.nearby.get(room); had = n != null && n.hostId.equals(peer.id); if (had) rooms.nearby.remove(room); }
+                    if (had) emitRooms();
+                } else {
+                    heardRoom(peer, new JSONObject().put("id", room).put("name", msg.optString("name")).put("count", msg.optInt("count", 1)));
+                }
+                return;
+            }
+            case "room-join": {
+                boolean ok;
+                synchronized (rooms) { ok = rooms.addMember(room, peer.id, peer.name); }
+                if (ok) broadcastRoomState();
+                else sendQuiet(peer, roomFrame("room-full", room).put("reason", rooms.hosting() && rooms.hostedId.equals(room) ? "full" : "gone"));
+                return;
+            }
+            case "room-leave": {
+                boolean gone;
+                synchronized (rooms) { gone = rooms.hostedId.equals(room) && rooms.removeMember(peer.id); }
+                if (gone) broadcastRoomState();
+                return;
+            }
+            case "room-state": {
+                synchronized (rooms) {
+                    if (!rooms.joinedId.equals(room) || !rooms.joinedHost.equals(peer.id)) return;
+                    rooms.joinedMembers.clear();
+                    JSONArray members = msg.optJSONArray("members");
+                    for (int i = 0; members != null && i < members.length() && i < RoomState.MAX_MEMBERS; i++) {
+                        JSONObject m = members.optJSONObject(i);
+                        if (m != null) rooms.joinedMembers.add(new String[] { m.optString("id"), NexusCrypto.cleanName(m.optString("name")) });
+                    }
+                    String name = RoomState.cleanRoomName(msg.optString("name"));
+                    if (!name.isEmpty()) rooms.joinedName = name;
+                }
+                emitRooms();
+                return;
+            }
+            case "room-end":
+            case "room-full": {
+                boolean mine;
+                synchronized (rooms) {
+                    mine = rooms.joinedId.equals(room) && rooms.joinedHost.equals(peer.id);
+                    if (mine) rooms.leave();
+                    if ("room-end".equals(type)) rooms.nearby.remove(room);
+                }
+                if (!mine) return;
+                JSObject ev = new JSObject();
+                ev.put("type", "room-closed");
+                ev.put("room", room);
+                ev.put("reason", "room-end".equals(type) ? "ended" : msg.optString("reason", "full"));
+                emit(ev);
+                emitRooms();
+                return;
+            }
+            case "room-msg": {
+                String id = msg.optString("id");
+                if (id.isEmpty() || id.length() > 40) return;
+                boolean hostingIt, member, joinedIt;
+                List<String> relay = java.util.Collections.emptyList();
+                synchronized (rooms) {
+                    hostingIt = rooms.hosting() && rooms.hostedId.equals(room);
+                    member = hostingIt && rooms.members.containsKey(peer.id);
+                    joinedIt = rooms.joined() && rooms.joinedId.equals(room);
+                    if (hostingIt && member && !msg.optBoolean("direct") && rooms.firstSeen(id)) relay = rooms.relayTargets(peer.id);
+                }
+                boolean fromHost = joinedIt && peer.id.equals(rooms.joinedHost);
+                boolean fromMember = false;
+                if (joinedIt && msg.optBoolean("direct")) {
+                    synchronized (rooms) { for (String[] m : rooms.joinedMembers) if (m[0].equals(peer.id)) fromMember = true; }
+                }
+                if (!member && !fromHost && !fromMember) return;
+                // A relayed message keeps its author; a direct or member one must come from the author.
+                if (!fromHost && !msg.optString("from").equals(peer.id)) return;
+                if (msg.optString("text").length() > 8000) return;
+                for (String m : relay) sendQuiet(peers.get(m), msg);
+                if (!roomSeen.add(room + id)) return;
+                while (roomSeen.size() > 4000) { java.util.Iterator<String> it = roomSeen.iterator(); it.next(); it.remove(); }
+                JSONObject copy = new JSONObject(msg.toString());
+                copy.put("name", NexusCrypto.cleanName(copy.optString("name")));
+                JSObject ev = roomEvent(copy, false);
+                record(ev);
+                emit(ev);
+                return;
+            }
+            default:
+        }
+    }
+
+    /** A proved link to the host of the room I joined: (re)send the join so I'm a member again. */
+    private static void roomLinked(Peer peer) {
+        try {
+            String room = null;
+            synchronized (rooms) { if (rooms.joined() && rooms.joinedHost.equals(peer.id)) { room = rooms.joinedId; rooms.hostLostAt = 0; } }
+            if (room != null) sendQuiet(peer, roomFrame("room-join", room).put("name", myName));
+            synchronized (rooms) {
+                if (rooms.hosting()) sendQuiet(peer, roomFrame("room-announce", rooms.hostedId).put("name", rooms.hostedName).put("count", rooms.count()));
+            }
+        } catch (Exception ignored) {}
+        emitRooms();
+    }
+
+    private static void roomUnlinked(Peer peer) {
+        boolean changed;
+        synchronized (rooms) {
+            changed = rooms.removeMember(peer.id);
+            if (rooms.joined() && rooms.joinedHost.equals(peer.id)) { changed = true; if (rooms.hostLostAt == 0) rooms.hostLostAt = System.currentTimeMillis(); }
+        }
+        if (changed) {
+            if (rooms.hosting()) broadcastRoomState(); else emitRooms();
+        }
+    }
+
     private static void emit(JSObject ev) {
         NexusLanPlugin current = NexusLanPlugin.ui();
         if (current != null) current.post(ev);
@@ -2847,6 +3255,12 @@ public final class NexusEngine {
         obj.put("pub", myPub);
         obj.put("sig", NexusCrypto.sign(privateKey, NexusCrypto.beaconPayload(myId, myName, myRev, tcpPort, mySeq)));
         if (beacon) obj.put("beacon", true);
+        synchronized (rooms) {
+            if (rooms.hosting()) {
+                // Not covered by the signature; members only ever talk to the room over the host's proved TCP link.
+                obj.put("room", new JSONObject().put("id", rooms.hostedId).put("name", rooms.hostedName).put("count", rooms.count()));
+            }
+        }
         return obj.toString().getBytes(StandardCharsets.UTF_8);
     }
 

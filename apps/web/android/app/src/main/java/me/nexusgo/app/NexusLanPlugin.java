@@ -658,6 +658,64 @@ public class NexusLanPlugin extends Plugin {
         call.resolve();
     }
 
+    // ---- Rooms ----
+
+    private void answer(PluginCall call, Answer a) {
+        executor.execute(() -> {
+            try { call.resolve(a.run()); }
+            catch (Exception e) { call.reject(e.getMessage() == null ? "Something went wrong" : e.getMessage()); }
+        });
+    }
+
+    private interface Answer { JSObject run() throws Exception; }
+
+    @PluginMethod
+    public void roomsList(PluginCall call) { call.resolve(NexusEngine.roomsJson()); }
+
+    @PluginMethod
+    public void roomCreate(PluginCall call) { answer(call, () -> NexusEngine.roomCreate(call.getString("name", ""))); }
+
+    @PluginMethod
+    public void roomJoin(PluginCall call) { answer(call, () -> NexusEngine.roomJoin(call.getString("id", ""))); }
+
+    @PluginMethod
+    public void roomLeave(PluginCall call) { answer(call, NexusEngine::roomLeave); }
+
+    @PluginMethod
+    public void roomEnd(PluginCall call) { answer(call, NexusEngine::roomEnd); }
+
+    @PluginMethod
+    public void roomSend(PluginCall call) { answer(call, () -> NexusEngine.roomSend(call.getString("text", ""))); }
+
+    /** Picks a file and fans it out to everyone in the room. */
+    @PluginMethod
+    public void roomPickFile(PluginCall call) {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_GRANT_PERSISTABLE_URI_PERMISSION);
+        startActivityForResult(call, intent, "roomPicked");
+    }
+
+    @ActivityCallback
+    private void roomPicked(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        Intent data = result.getData();
+        Uri uri = data == null ? null : data.getData();
+        if (result.getResultCode() != Activity.RESULT_OK || uri == null) {
+            JSObject none = new JSObject();
+            none.put("cancelled", true);
+            call.resolve(none);
+            return;
+        }
+        try { getContext().getContentResolver().takePersistableUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION); } catch (Exception ignored) {}
+        answer(call, () -> NexusEngine.roomSendFile(uri));
+    }
+
+    /** Sends a file already on this phone (by uri) to the room. */
+    @PluginMethod
+    public void roomSendUri(PluginCall call) { answer(call, () -> NexusEngine.roomSendFile(Uri.parse(call.getString("uri", "")))); }
+
     private void work(PluginCall call, Work work) {
         executor.execute(() -> {
             try {

@@ -1,5 +1,6 @@
 'use client';
 
+import { addRoomMessage, emptyRooms, readRooms, type RoomMessage, type RoomsState } from './rooms';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PluginListenerHandle } from '@capacitor/core';
 import { demoPack } from '@/lan/demo';
@@ -156,6 +157,14 @@ type NativeLan = {
   hotspotStart(): Promise<HotspotState>;
   hotspotStop(): Promise<HotspotState>;
   hotspotStatus(): Promise<HotspotState>;
+  roomsList(): Promise<RoomsState>;
+  roomCreate(opts: { name: string }): Promise<RoomsState>;
+  roomJoin(opts: { id: string }): Promise<RoomsState>;
+  roomLeave(): Promise<RoomsState>;
+  roomEnd(): Promise<RoomsState>;
+  roomSend(opts: { text: string }): Promise<RoomMessage>;
+  roomPickFile(): Promise<RoomMessage & { cancelled?: boolean }>;
+  roomSendUri(opts: { uri: string }): Promise<RoomMessage>;
   deleteMessage(opts: { peerId: string; id: string; everyone: boolean }): Promise<void>;
   clearChat(opts: { peerId: string }): Promise<void>;
   unblock(opts: { peerId: string }): Promise<void>;
@@ -176,6 +185,10 @@ export function useLan() {
     try { return JSON.parse(localStorage.getItem(BLOCK_KEY) || '[]') as string[]; } catch { return []; }
   });
   const [messages, setMessages] = useState<Record<string, LanMessage[]>>({});
+  const [rooms, setRooms] = useState<RoomsState>(emptyRooms);
+  const [roomMessages, setRoomMessages] = useState<Record<string, RoomMessage[]>>({});
+  const [roomError, setRoomError] = useState('');
+  const [roomClosed, setRoomClosed] = useState('');
   const [ready, setReady] = useState(false);
   const [started, setStarted] = useState(false);
   const [demo, setDemo] = useState<string | null>(null);
@@ -209,8 +222,21 @@ export function useLan() {
   const apply = useCallback((ev: LanEvent) => {
     if (ev.type === 'history' && ev.messages) {
       // Leaves no trace sends the whole history again after a purge, so what is gone stays gone.
-      if ((ev as LanEvent & { replace?: boolean }).replace) setMessages({});
+      if ((ev as LanEvent & { replace?: boolean }).replace) { setMessages({}); setRoomMessages({}); }
       for (const item of ev.messages) apply(item);
+      return;
+    }
+    if (ev.type === 'rooms') {
+      setRooms(readRooms(ev as unknown as RoomsState));
+      return;
+    }
+    if (ev.type === 'room-msg') {
+      const msg = ev as unknown as RoomMessage;
+      setRoomMessages(prev => addRoomMessage(prev, msg));
+      return;
+    }
+    if (ev.type === 'room-closed') {
+      setRoomClosed((ev as unknown as { reason?: string }).reason || 'closed');
       return;
     }
     if (ev.type === 'hotspot') {
@@ -799,6 +825,33 @@ export function useLan() {
   const clearShare = async () => { try { await nativeApi.current?.clearShare(); } catch { /* nothing waiting */ } };
   const [trace, setTraceState] = useState<{ mode: TraceMode; debugMs: number }>({ mode: 'off', debugMs: 0 });
   const [drop, setDrop] = useState<DropState | null>(null);
+  const roomErr = (err: unknown, fallback: string) => setRoomError(err instanceof Error ? err.message.replace(/^"|"$/g, '') : fallback);
+  const roomCall = useCallback(async (run: (api: NativeLan) => Promise<RoomsState>, fallback: string) => {
+    const api = nativeApi.current;
+    if (!api?.roomCreate) { setRoomError('Rooms need the Android app.'); return false; }
+    setRoomError('');
+    try { setRooms(readRooms(await run(api))); return true; } catch (err) { roomErr(err, fallback); return false; }
+  }, []);
+  const roomCreate = useCallback((name: string) => roomCall(api => api.roomCreate({ name }), 'Couldn’t start the room.'), [roomCall]);
+  const roomJoin = useCallback((id: string) => { setRoomClosed(''); return roomCall(api => api.roomJoin({ id }), 'Couldn’t join that room.'); }, [roomCall]);
+  const roomLeave = useCallback(() => roomCall(api => api.roomLeave(), 'Couldn’t leave the room.'), [roomCall]);
+  const roomEnd = useCallback(() => roomCall(api => api.roomEnd(), 'Couldn’t end the room.'), [roomCall]);
+  const roomSend = useCallback(async (text: string) => {
+    const api = nativeApi.current;
+    if (!api?.roomSend) return false;
+    setRoomError('');
+    try { const msg = await api.roomSend({ text }); setRoomMessages(prev => addRoomMessage(prev, msg)); return true; } catch (err) { roomErr(err, 'Couldn’t send to the room.'); return false; }
+  }, []);
+  const roomSendFile = useCallback(async () => {
+    const api = nativeApi.current;
+    if (!api?.roomPickFile) return;
+    setRoomError('');
+    try { const msg = await api.roomPickFile(); if (!msg.cancelled) setRoomMessages(prev => addRoomMessage(prev, msg)); } catch (err) { roomErr(err, 'Couldn’t send the file.'); }
+  }, []);
+  useEffect(() => {
+    if (!started) return;
+    nativeApi.current?.roomsList?.().then(r => setRooms(readRooms(r))).catch(() => undefined);
+  }, [started]);
   const [hotspot, setHotspot] = useState<HotspotState>({ state: 'off' });
   useEffect(() => {
     const t = window.setTimeout(() => { nativeApi.current?.hotspotStatus?.().then(h => { if (h) setHotspot(h); }).catch(() => undefined); }, 900);
@@ -923,6 +976,7 @@ export function useLan() {
     waiting: [...waiting, ...Object.values(nativeWaiting)],
     drop, setDrop, dropStart, dropPickAndStart, dropPickFolderAndStart, dropClose,
     hotspot, setHotspotOn,
+    rooms, roomMessages, roomError, setRoomError, roomClosed, setRoomClosed, roomCreate, roomJoin, roomLeave, roomEnd, roomSend, roomSendFile,
     rename, sendChat, pickFile, retryMessage, sendTyping, sendFile, cancelTransfer, pauseTransfer, resumeTransfer, sendReact, sendAbout, sendAvatar, sendReceipt, deleteMessage, undoDelete, openFile, editMessage, saveToDevice, clearChat, unblock, setMute, storage, clearCache, share, trace, setTrace,
     requestNotifications, eraseLocal, subscribe, watch, block, localNetworkAllowed, readClip, pendingShare, sendToMany, clearShare,
     settings, setSound, previewSound, setAlerts, setPeerAlerts, nudge, dismissAlert, isNative: () => native.current,

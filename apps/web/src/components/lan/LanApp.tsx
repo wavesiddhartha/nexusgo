@@ -19,6 +19,8 @@ import { useStars } from '@/lan/starred';
 import { SendTo } from '@/components/lan/SendTo';
 import { GuestDropSheet } from '@/components/lan/GuestDrop';
 import { HotspotSheet, type HotspotState } from '@/components/lan/HotspotSheet';
+import { CreateRoomSheet, RoomView, RoomsSection } from '@/components/lan/Rooms';
+import { closedText } from '@/lan/rooms';
 import { ChatBg, ChatBgPicker } from '@/components/lan/ChatBg';
 import { AstryxRoot, Sheet, SheetAction, SheetGroup, warmSheets } from '@/components/lan/Sheet';
 import { CONTACT } from '@/legal/copy';
@@ -209,6 +211,12 @@ function LanAppInner() {
     void lan.openFile(id).catch(err => toast.error(err instanceof Error ? err.message : 'Could not open the file'));
   }
 
+  const [roomOpen, setRoomOpen] = useState(false);
+  const [newRoom, setNewRoom] = useState(false);
+  const room = lan.rooms.current || null;
+  const showRoom = roomOpen && !!room && !openId;
+  useEffect(() => { if (!lan.roomClosed) return; toast(closedText(lan.roomClosed)); setRoomOpen(false); lan.setRoomClosed(''); }, [lan.roomClosed]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (lan.roomError && !showRoom) { toast.error(lan.roomError); lan.setRoomError(''); } }, [lan.roomError, showRoom]); // eslint-disable-line react-hooks/exhaustive-deps
   const openPeer = lan.peers.find(peer => peer.id === openId) || null;
   const screen = intro ? 'intro'
     : legal ? legal
@@ -222,8 +230,16 @@ function LanAppInner() {
   return (
     <div data-ready={lan.ready ? 'true' : 'false'} data-screen={screen} className="nx-paper flex h-[100dvh] flex-col" style={{ color: 'var(--ink)' }}>
       <div className="flex min-h-0 flex-1 flex-col" inert={covered || undefined} aria-hidden={covered || undefined}>
-        <div key={openPeer ? `chat:${openPeer.id}` : `tab:${tab}`} className={`flex min-h-0 flex-1 flex-col ${openPeer ? 'nx-screen-push' : 'nx-screen-fade'}`}>
-        {openPeer ? (
+        <div key={openPeer ? `chat:${openPeer.id}` : showRoom ? 'room' : `tab:${tab}`} className={`flex min-h-0 flex-1 flex-col ${openPeer || showRoom ? 'nx-screen-push' : 'nx-screen-fade'}`}>
+        {showRoom && room ? (
+          <RoomView room={room} messages={lan.roomMessages[room.id] || []} myId={lan.me?.id || ''} error={lan.roomError}
+            onBack={() => { setRoomOpen(false); lan.setRoomError(''); }}
+            onSend={async text => { const ok = await lan.roomSend(text); if (ok) playSentSound(); return ok; }}
+            onFile={() => void lan.roomSendFile()}
+            onLeave={() => void lan.roomLeave().then(ok => { if (ok) { setRoomOpen(false); toast('You left the room'); } })}
+            onEnd={() => void lan.roomEnd().then(ok => { if (ok) { setRoomOpen(false); toast('Room ended'); } })}
+            onOpenFile={openFile} />
+        ) : openPeer ? (
           <ChatView
             traceOn={lan.trace.mode !== 'off'}
             peer={openPeer}
@@ -320,10 +336,15 @@ function LanAppInner() {
               void lan.setMute(id, on).then(() => (on ? toast('Muted', { description: 'No sound or pop-up for new messages. Alerts still come through.' }) : toast('Unmuted'))).catch(() => toast.error('Could not change mute'));
             }}
             onClear={id => void lan.clearChat(id).then(() => toast('Chat deleted')).catch(() => toast.error('Could not delete the chat'))}
+            rooms={lan.isNative() ? (
+              <RoomsSection rooms={lan.rooms} latest={room ? (lan.roomMessages[room.id] || []).slice(-1)[0] : undefined}
+                onOpen={() => setRoomOpen(true)} onCreate={() => setNewRoom(true)}
+                onJoin={r => void lan.roomJoin(r.id).then(ok => { if (ok) setRoomOpen(true); })} />
+            ) : undefined}
           />
         )}
         </div>
-        {!openPeer && !legal && !intro && (
+        {!openPeer && !showRoom && !legal && !intro && (
           <nav className="nx-tabbar relative grid grid-cols-3 border-t" style={{ background: 'var(--surface)', borderColor: 'var(--line)', paddingBottom: 'var(--safe-bottom)' }}>
             <TabButton active={tab === 'chats'} label="Chats" onClick={() => setTab('chats')} badge={totalUnread(lan.messages)} />
             <TabButton active={tab === 'files'} label="Files" onClick={() => setTab('files')} />
@@ -339,6 +360,7 @@ function LanAppInner() {
         onReply={() => { if (!calling) return; void lan.dismissAlert(calling.peerId).catch(() => undefined); setLegal(null); setTab('chats'); setOpenId(calling.peerId); setCalling(null); }}
       />
       <GuestDropSheet drop={lan.drop} onStop={() => void lan.dropClose()} />
+      <CreateRoomSheet open={newRoom} onClose={() => setNewRoom(false)} onCreate={async name => { const ok = await lan.roomCreate(name); if (ok) setRoomOpen(true); return ok; }} />
       <SendTo share={sendTo} peers={lan.peers} messages={lan.messages} transfers={lan.transfers} onClose={closeSendTo}
         onSend={async peerIds => {
           if (!sendTo) return [];
@@ -397,8 +419,9 @@ function SearchField({ value, onChange, label, autoFocus, placeholder = 'Search'
 /* ── Chats list ─────────────────────────────────────────────────────────── */
 
 function ChatList({
-  ready, onlineCount, peers, messages, typing, now, onOpen, askPerm, onAllow, needLan, muted, onMute, onClear,
+  ready, onlineCount, peers, messages, typing, now, onOpen, askPerm, onAllow, needLan, muted, onMute, onClear, rooms,
 }: {
+  rooms?: React.ReactNode;
   ready: boolean;
   onlineCount: number;
   peers: LanPeer[];
@@ -456,6 +479,7 @@ function ChatList({
             <button type="button" onClick={onAllow} className="nx-btn nx-btn-primary nx-btn-sm shrink-0">Allow</button>
           </div>
         )}
+        {!query && filter === 'all' && rooms}
       </div>
       <Sheet open={!!menuPeer} onClose={() => setMenuPeer(null)} label={menuPeer ? menuPeer.name : 'Chat'}>
         {menuPeer && (

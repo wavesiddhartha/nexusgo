@@ -860,14 +860,22 @@ function ChatView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [messages.length, transfers.length, typing]);
 
+  // Layout is read at most once per frame, never once per scroll event.
+  const scrollFrame = useRef(0);
   function onScroll() {
-    const node = scroller.current;
-    if (!node) return;
-    const bottom = node.scrollHeight - node.scrollTop - node.clientHeight < 80;
-    if (node.scrollTop < 240 && offset > 0 && !anchor.current) showEarlier();
-    setAtBottom(bottom);
-    if (bottom) setUnseen(0);
+    if (scrollFrame.current) return;
+    scrollFrame.current = requestAnimationFrame(() => {
+      scrollFrame.current = 0;
+      const node = scroller.current;
+      if (!node) return;
+      const top = node.scrollTop;
+      const bottom = node.scrollHeight - top - node.clientHeight < 80;
+      if (top < 240 && offset > 0 && !anchor.current) showEarlier();
+      setAtBottom(bottom);
+      if (bottom) setUnseen(0);
+    });
   }
+  useEffect(() => () => cancelAnimationFrame(scrollFrame.current), []);
 
   function changeText(value: string) {
     setText(value);

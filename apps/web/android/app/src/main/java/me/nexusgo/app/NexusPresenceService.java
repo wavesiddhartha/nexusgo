@@ -17,13 +17,26 @@ public class NexusPresenceService extends Service {
 
     static final int NOTE_ID = 41;
 
-    static void ensure(Context context) {
+    /** Starts the service; false when Android refuses (a background start on Android 12+). */
+    static boolean ensure(Context context) {
         try {
             Intent intent = new Intent(context, NexusPresenceService.class);
             if (Build.VERSION.SDK_INT >= 26) context.startForegroundService(intent);
             else context.startService(intent);
+            return true;
         } catch (Exception e) {
             Log.w("NexusLan", "presence " + e.getMessage());
+            return false;
+        }
+    }
+
+    /** Lets the process idle: nobody nearby and nothing moving for a while (see PowerPolicy). */
+    static void stop(Context context) {
+        try {
+            context.stopService(new Intent(context, NexusPresenceService.class));
+            Log.i("NexusLan", "presence stopped: nobody nearby");
+        } catch (Exception e) {
+            Log.w("NexusLan", "presence stop " + e.getMessage());
         }
     }
 

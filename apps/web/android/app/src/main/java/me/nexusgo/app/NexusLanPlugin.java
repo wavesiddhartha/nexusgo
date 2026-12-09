@@ -37,7 +37,7 @@ public class NexusLanPlugin extends Plugin {
     public void load() {
         ui = this;
         NexusEngine.start(getContext().getApplicationContext());
-        NexusPresenceService.ensure(getContext().getApplicationContext());
+        NexusEngine.ensureService();
     }
 
     // Android share sheet: what was shared into NexusGo, waiting for the user to pick who gets it.

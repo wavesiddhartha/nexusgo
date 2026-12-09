@@ -106,6 +106,9 @@ public final class NexusEngine {
     private static ServerSocket server;
     private static DatagramSocket udp;
     private static WifiManager.MulticastLock multicastLock;
+    private static final PowerPolicy power = new PowerPolicy();
+    private static volatile boolean serviceOn;
+    private static volatile boolean wakeBeacon;
     private static PowerManager.WakeLock wakeLock;
     private static int transfers;
 
@@ -220,6 +223,8 @@ public final class NexusEngine {
             wakeLock = pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "nexusgo:transfer");
             wakeLock.setReferenceCounted(true);
         }
+        if (pm != null) power.setScreen(pm.isInteractive(), System.currentTimeMillis());
+        watchScreen();
         executor.execute(NexusEngine::startTcp);
         executor.execute(NexusEngine::startUdp);
         executor.execute(NexusEngine::resumeQueued);
@@ -234,6 +239,8 @@ public final class NexusEngine {
 
     static void setForeground(boolean value) {
         foreground = value;
+        power.setAppOpen(value, System.currentTimeMillis());
+        if (value) { wakeBeacon = true; executor.execute(NexusEngine::applyPower); }
         if (!value && "close".equals(traceMode)) executor.execute(() -> traceSweep(true));
     }
 
@@ -1105,7 +1112,7 @@ public final class NexusEngine {
                 if (wifi != null && multicastLock == null) {
                     multicastLock = wifi.createMulticastLock("nexusgo");
                     multicastLock.setReferenceCounted(false);
-                    multicastLock.acquire();
+                    applyPower();
                 }
                 DatagramSocket socket = new DatagramSocket(null);
                 socket.setReuseAddress(true);
@@ -1194,8 +1201,10 @@ public final class NexusEngine {
                     }
                 }
                 if (changed) emitState();
+                applyPower();
                 // A quick burst right after start, then the steady 2 s beat: phones that open the app together see each other in under a second.
-                sleep(burst > 0 ? 350 : 2000);
+                // With the screen off and nothing moving, the beat slows (see PowerPolicy).
+                nap(burst > 0 ? 350 : power.beaconMs(transferring(), System.currentTimeMillis()));
                 if (burst > 0) burst--;
             } catch (Exception e) {
                 Log.w(TAG, "beacon " + e.getMessage());
@@ -4130,7 +4139,74 @@ public final class NexusEngine {
         }
     }
 
+    private static boolean transferring() {
+        return transfers > 0 || !liveTransfers.isEmpty();
+    }
+
+    private static boolean anyoneNearby() {
+        for (Peer peer : peers.values()) if (peer.online) return true;
+        return false;
+    }
+
+    /** The app just opened: start the foreground service (allowed from the foreground). */
+    static void ensureService() {
+        if (app != null && !serviceOn) serviceOn = NexusPresenceService.ensure(app);
+    }
+
+    /** Takes or lets go of the multicast lock and the foreground service, per PowerPolicy. */
+    private static synchronized void applyPower() {
+        if (app == null) return;
+        long now = System.currentTimeMillis();
+        boolean busy = transferring();
+        boolean nearby = anyoneNearby();
+        power.observe(nearby, busy, now);
+        try {
+            if (multicastLock != null) {
+                boolean want = power.wantMulticast(busy);
+                if (want && !multicastLock.isHeld()) multicastLock.acquire();
+                else if (!want && multicastLock.isHeld()) multicastLock.release();
+            }
+        } catch (Exception e) {
+            Log.w(TAG, "multicast " + e.getMessage());
+        }
+        boolean wantService = power.wantService(nearby, busy, now);
+        if (wantService && !serviceOn) serviceOn = NexusPresenceService.ensure(app);
+        else if (!wantService && serviceOn) { NexusPresenceService.stop(app); serviceOn = false; }
+    }
+
+    /** Sleeps up to ms, waking early when the screen comes on or the app opens. */
+    private static void nap(long ms) {
+        long end = System.currentTimeMillis() + ms;
+        wakeBeacon = false;
+        while (running && !wakeBeacon) {
+            long left = end - System.currentTimeMillis();
+            if (left <= 0) return;
+            sleep(Math.min(250, left));
+        }
+    }
+
+    private static void watchScreen() {
+        try {
+            android.content.IntentFilter filter = new android.content.IntentFilter();
+            filter.addAction(Intent.ACTION_SCREEN_ON);
+            filter.addAction(Intent.ACTION_SCREEN_OFF);
+            android.content.BroadcastReceiver receiver = new android.content.BroadcastReceiver() {
+                @Override public void onReceive(Context context, Intent intent) {
+                    boolean on = Intent.ACTION_SCREEN_ON.equals(intent.getAction());
+                    power.setScreen(on, System.currentTimeMillis());
+                    if (on) wakeBeacon = true;
+                    executor.execute(NexusEngine::applyPower);
+                }
+            };
+            if (Build.VERSION.SDK_INT >= 33) app.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED);
+            else app.registerReceiver(receiver, filter);
+        } catch (Exception e) {
+            Log.w(TAG, "screen " + e.getMessage());
+        }
+    }
+
     private static void holdWake(boolean on) {
+        if (on) executor.execute(NexusEngine::applyPower); // a transfer is starting: take the multicast lock and service now
         try {
             if (wakeLock == null) return;
             if (on) {

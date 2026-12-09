@@ -1,0 +1,8 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">NexusGo</string>
+    <string name="title_activity_main">NexusGo</string>
+    <string name="package_name">me.nexusgo.app</string>
+    <string name="custom_url_scheme">me.nexusgo.app</string>
+    <string name="widget_share_desc">Send your clipboard or a picture to someone nearby</string>
+</resources>

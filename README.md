@@ -1,6 +1,8 @@
 # NEXUS — nexusgo.me
 
-**Instant peer-to-peer communication. Same Wi-Fi or anywhere. No accounts. No cloud.**
+**Chat, voice notes, and files on the same Wi-Fi. No account. No cloud.**
+
+The Play app discovers phones on the local network and connects to them directly. It does not use the signaling server. Live voice and video calls are not in this release — see [store/PLAY_STORE_RELEASE.md](store/PLAY_STORE_RELEASE.md) for that choice and for the identity rules (a device key, a name you can change, and “Hinata is now Gojo”).
 
 ---
 
@@ -72,7 +74,9 @@ A connects to B, C, D via WebRTC ──► mesh broadcast
 ## Getting started
 
 ### Prerequisites
-- Node.js ≥ 20
+- Node.js ≥ 24 (Capacitor 9’s CLI requires it)
+- JDK 21 or newer for the Android build. The project compiles as Java 21. JDK 17 fails with `invalid source release: 21`. On a Mac, `java -version` should say 21 or higher before `./gradlew`.
+- The UI fonts (Outfit, DM Sans, DM Mono) are the SIL Open Font License files in `apps/web/src/fonts`. The web build does not download them from Google.
 - pnpm ≥ 9  →  `npm i -g pnpm@9`
 
 ```bash
@@ -242,6 +246,38 @@ apps/web/public/
 
 ---
 
+## iOS app (App Store)
+
+The phone app is this same black-and-white Nexus UI, packaged with Capacitor so Xcode can archive it for App Store Connect. The WebRTC engine stays in the app. It does not load the website from the internet.
+
+```bash
+cd apps/web
+pnpm build:ios
+pnpm open:ios
+```
+
+`build:ios` exports a static build and syncs it into `apps/web/ios`. Signaling defaults to `wss://signal.nexusgo.me`. Override it with `NEXT_PUBLIC_SIGNALING_URL` if yours is different.
+
+In Xcode: pick your Team, set a unique bundle id if `me.nexusgo.app` is taken, then Product → Archive → Distribute to App Store Connect. You need the Apple Developer Program and Xcode on this Mac.
+
+The project already asks for camera (scan and video calls), microphone (voice and calls), photo library (files you send or save), and local network (devices on the same Wi-Fi).
+
+## Android app (Play Store)
+
+The Play build is the on-Wi-Fi app: chat, voice messages, and files between phones on the same network. No account. No live calls. The privacy policy is in the app and at [nexusgo.me/privacy](https://nexusgo.me/privacy). Terms are at [nexusgo.me/terms](https://nexusgo.me/terms). Publish those two pages before you submit, because Play Console checks the URL. Contact is contactwithworth@gmail.com.
+
+The step-by-step checklist, data-safety answers, content rating, and listing text are in [store/PLAY_STORE_RELEASE.md](store/PLAY_STORE_RELEASE.md).
+
+```bash
+cd apps/web/android
+./create-upload-keystore.sh
+cd ..
+pnpm build:android
+cd android && ./gradlew bundleRelease
+```
+
+The bundle is `apps/web/android/app/build/outputs/bundle/release/app-release.aab`. Upload that with Play App Signing. Keep `nexus-upload.jks` offline. It is not in git.
+
 ## License
 
-MIT — [nexusgo.me](https://nexusgo.me) · [mail@nexusgo.me](mailto:mail@nexusgo.me)
+MIT — [nexusgo.me](https://nexusgo.me) · [contactwithworth@gmail.com](mailto:contactwithworth@gmail.com)

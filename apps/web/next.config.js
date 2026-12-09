@@ -1,10 +1,15 @@
 /** @type {import('next').NextConfig} */
+const isExport = process.env.NEXT_OUTPUT === 'export';
+
 const nextConfig = {
   reactStrictMode: true,
   transpilePackages: ['@nexus/shared'],
+  ...(isExport
+    ? { output: 'export', images: { unoptimized: true }, trailingSlash: true }
+    : {}),
 
-  // Security headers
-  async headers() {
+  // Security headers (dev / server build). Static iOS export cannot emit headers.
+  ...(!isExport ? { async headers() {
     return [
       {
         source: '/(.*)',
@@ -26,6 +31,7 @@ const nextConfig = {
       },
     ];
   },
+  } : {}),
 
   webpack(config) {
     config.experiments = { ...config.experiments, topLevelAwait: true };

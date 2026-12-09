@@ -1,6 +1,6 @@
 'use client';
 
-import { useNexusStore, selectConnected, selectTotalUnread, selectRoomList } from '@/store/nexus.store';
+import { useNexusStore, selectConnected, selectUnread1to1 } from '@/store/nexus.store';
 import { DiscoverScreen } from '@/components/discover/DiscoverScreen';
 import { PeersScreen }    from '@/components/peers/PeersScreen';
 import { ChatScreen }     from '@/components/chat/ChatScreen';
@@ -9,7 +9,7 @@ import { ProfileScreen }  from '@/components/profile/ProfileScreen';
 import { CallOverlay }    from '@/components/calls/CallOverlay';
 import { cn } from '@/lib/utils';
 import type { Screen } from '@/store/nexus.store';
-import { motion, AnimatePresence } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { formatBytes } from '@nexus/shared';
 
 // ── Nav icons ─────────────────────────────────────────────────────────────────
@@ -30,23 +30,19 @@ export function AppShell() {
   const activeScreen = useNexusStore(s => s.activeScreen);
   const activePeerId = useNexusStore(s => s.activePeerId);
   const setScreen    = useNexusStore(s => s.setScreen);
-  const wsConnected  = useNexusStore(s => s.wsConnected);
-  const myName       = useNexusStore(s => s.myName);
   const peerCount    = useNexusStore(selectConnected);
-  const unreadTotal  = useNexusStore(selectTotalUnread);
-  const rooms        = useNexusStore(selectRoomList);
+  const chatUnread   = useNexusStore(selectUnread1to1);
   const activeCall   = useNexusStore(s => s.activeCall);
   const groupUnread  = useNexusStore(s => Object.values(s.groupUnread).reduce((a, b) => a + b, 0));
   const fileInvites  = useNexusStore(s => Object.values(s.fileInvites));
   const acceptFileInvite = useNexusStore(s => s.acceptFileInvite);
   const declineFileInvite = useNexusStore(s => s.declineFileInvite);
 
-  const navItems: { key: Screen; label: string; badge?: boolean }[] = [
-    { key: 'discover', label: 'Discover' },
-    { key: 'peers',    label: 'Peers',   badge: peerCount > 0 },
-    { key: 'chat',     label: 'Chat',    badge: unreadTotal > 0 },
-    { key: 'groups',   label: 'Groups',  badge: groupUnread > 0 },
-    { key: 'profile',  label: 'Profile' },
+  const navItems: { key: Screen; label: string; count?: number; dot?: boolean }[] = [
+    { key: 'chat',     label: 'Chats',   count: chatUnread },
+    { key: 'discover', label: 'Nearby',  dot: peerCount > 0 },
+    { key: 'groups',   label: 'Groups',  count: groupUnread },
+    { key: 'profile',  label: 'You' },
   ];
 
   const screens: [Screen, React.ReactNode][] = [
@@ -60,52 +56,17 @@ export function AppShell() {
   return (
     <div className="flex flex-col bg-white" style={{ height: '100dvh' }}>
 
-      {/* ── Topbar ── */}
-      <header
-        className="flex items-center gap-3 px-4 bg-white border-b border-[#ebebea] shrink-0"
-        style={{ height: 52, paddingTop: 'var(--safe-top)' }}
-      >
-        <span className="text-[11px] font-medium tracking-[0.24em] uppercase text-black select-none">Nexus</span>
-        <div className="w-px h-3 bg-[#e0e0dc]" />
-        <div className="flex items-center gap-1.5">
-          <div className={cn(
-            'w-[5px] h-[5px] rounded-full shrink-0',
-            wsConnected ? 'bg-[#22c55e] live-dot' : 'bg-[#d0d0cc] live-dot'
-          )} />
-          <span className="text-[11px] font-mono font-light text-[#8a8a84]">
-            {wsConnected
-              ? `${peerCount} peer${peerCount !== 1 ? 's' : ''}${rooms.length > 0 ? ` · ${rooms.length} room${rooms.length !== 1 ? 's' : ''}` : ''}`
-              : 'connecting…'}
-          </span>
-        </div>
+      <div className="shrink-0 bg-white" style={{ height: 'var(--safe-top)' }} />
 
-        <div className="flex-1" />
-
-        {/* In-call pill */}
-        {activeCall && (
-          <button
-            onClick={() => setScreen('chat')}
-            className="flex items-center gap-1.5 px-2.5 py-[5px] rounded-full bg-[#f0fdf4] border border-[#bbf7d0]"
-          >
-            <div className="w-[5px] h-[5px] rounded-full bg-[#22c55e] animate-pulse" />
-            <span className="text-[10px] font-mono font-light text-[#15803d]">
-              {activeCall.state === 'active' ? 'In call' : activeCall.state === 'ringing-in' ? '📞 Incoming' : 'Calling…'}
-            </span>
-          </button>
-        )}
-
-        {/* Identity pill */}
+      {activeCall && activeScreen !== 'chat' && (
         <button
-          onClick={() => setScreen('profile')}
-          className="flex items-center gap-1.5 px-2.5 py-[5px] rounded-full border border-[#e8e8e4] hover:border-[#c0c0bc] active:border-[#080808] transition-colors duration-150"
+          type="button"
+          onClick={() => setScreen('chat')}
+          className="mx-4 mb-2 h-9 shrink-0 rounded-full border border-[#080808] text-[12px] font-medium text-black"
         >
-          <svg className="w-[10px] h-[10px] stroke-[#9a9a94] shrink-0" fill="none" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
-            <path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/>
-            <circle cx="12" cy="7" r="4"/>
-          </svg>
-          <span className="text-[10px] font-mono font-light text-[#7a7a74] max-w-[90px] truncate">{myName || '—'}</span>
+          {activeCall.state === 'active' ? 'Return to call' : activeCall.state === 'ringing-in' ? 'Incoming call' : 'Calling…'}
         </button>
-      </header>
+      )}
 
       {/* ── Screens ── */}
       <main className="flex-1 overflow-hidden relative">
@@ -125,41 +86,40 @@ export function AppShell() {
       {/* ── Bottom nav ── */}
       <nav
         className={cn(
-          "flex items-center justify-around bg-white/75 backdrop-blur-md border border-[#ebebea]/80 shadow-[0_8px_32px_rgba(8,8,8,0.06)] rounded-2xl mx-4 mb-4 mt-2 px-2 shrink-0 z-40 transition-all duration-300",
-          activeScreen === 'chat' && activePeerId && "max-md:hidden h-0 overflow-hidden !m-0 !border-0 !shadow-none"
+          "flex items-center justify-around bg-white border-t border-[#f0f0ee] px-2 shrink-0 z-40",
+          activeScreen === 'chat' && activePeerId && "hidden"
         )}
-        style={{ 
-          height: (activeScreen === 'chat' && activePeerId) ? 0 : 64,
-          paddingBottom: 'calc(4px + var(--safe-bottom) * 0.5)'
-        }}
+        style={
+          activeScreen === 'chat' && activePeerId
+            ? { height: 0, paddingBottom: 0, overflow: 'hidden' }
+            : { height: 'calc(52px + var(--safe-bottom))', paddingBottom: 'var(--safe-bottom)' }
+        }
       >
-        {navItems.map(({ key, label, badge }) => {
+        {navItems.map(({ key, label, count = 0, dot }) => {
           const active = activeScreen === key;
           return (
             <button
               key={key}
+              type="button"
               onClick={() => setScreen(key)}
-              className="flex-1 flex flex-col items-center justify-center h-12 relative min-w-0 rounded-xl transition-all duration-200 active:scale-95 hover:bg-[#080808]/5"
+              aria-current={active ? 'page' : undefined}
+              className="flex-1 flex flex-col items-center justify-center h-12 relative min-w-0"
               style={{ minHeight: 44 }}
             >
               <NavIcon type={key} active={active} />
               <span className={cn(
-                'text-[9.5px] font-mono font-medium tracking-wider mt-1 transition-colors duration-200',
-                active ? 'text-[#080808]' : 'text-[#b8b8b0]'
+                'text-[10px] font-medium mt-1',
+                active ? 'text-[#080808]' : 'text-[#b0b0aa]'
               )}>
                 {label}
               </span>
-              {/* Active indicator bar */}
-              {active && (
-                <motion.div 
-                  layoutId="activeTabIndicator"
-                  className="absolute bottom-1 w-5 h-[2px] rounded-full bg-[#080808]" 
-                  transition={{ type: 'spring', stiffness: 380, damping: 30 }}
-                />
+              {count > 0 && (
+                <span className="absolute top-1 right-[calc(50%-20px)] min-w-[16px] h-4 px-1 rounded-full bg-[#080808] text-white text-[9px] font-medium flex items-center justify-center">
+                  {count > 9 ? '9+' : count}
+                </span>
               )}
-              {/* Unread badge */}
-              {badge && !active && (
-                <div className="absolute top-1.5 right-[calc(50%-12px)] w-[6px] h-[6px] rounded-full bg-[#3b82f6] animate-pulse" />
+              {dot && count === 0 && !active && (
+                <span className="absolute top-1.5 right-[calc(50%-14px)] w-1.5 h-1.5 rounded-full bg-[#080808]" />
               )}
             </button>
           );

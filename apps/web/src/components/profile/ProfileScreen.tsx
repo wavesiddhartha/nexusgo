@@ -1,11 +1,13 @@
 'use client';
 
-import { useRef, useState, useCallback } from 'react';
+import { useEffect, useRef, useState, useCallback } from 'react';
+import { AnimatePresence } from 'framer-motion';
 import { useNexusStore, selectConnected } from '@/store/nexus.store';
 import { useQRCode } from '@/hooks';
+import { ScanSheet } from '@/components/ui/ScanSheet';
 import { formatBytes } from '@nexus/shared';
 import { toast } from 'sonner';
-import { cn } from '@/lib/utils';
+import { cn, inviteLink, parseConnectId } from '@/lib/utils';
 
 function Toggle({ on, onChange }: { on: boolean; onChange: (v: boolean) => void }) {
   return (
@@ -29,27 +31,27 @@ export function ProfileScreen() {
   const myName      = useNexusStore(s => s.myName);
   const setName     = useNexusStore(s => s.setName);
   const connectTo   = useNexusStore(s => s.connectToPeer);
+  const setActivePeer = useNexusStore(s => s.setActivePeer);
+  const setScreen   = useNexusStore(s => s.setScreen);
   const stats       = useNexusStore(s => s.stats);
   const peerCount   = useNexusStore(selectConnected);
   const pushEnabled = useNexusStore(s => s.pushEnabled);
   const enablePush  = useNexusStore(s => s.enablePush);
   const soundsEnabled = useNexusStore(s => s.soundsEnabled);
   const toggleSounds  = useNexusStore(s => s.toggleSounds);
-  const privacyMode   = useNexusStore(s => s.privacyMode);
-  const togglePrivacy = useNexusStore(s => s.togglePrivacy);
 
   const [editing,       setEditing]       = useState(false);
   const [nameVal,       setNameVal]       = useState(myName);
   const [connectId,     setConnectId]     = useState('');
   const [enablingPush,  setEnablingPush]  = useState(false);
-  const [discoverOn,    setDiscoverOn]    = useState(true);
-  const [autoClear,     setAutoClear]     = useState(false);
+  const [scanning,      setScanning]      = useState(false);
 
   const qrRef = useRef<HTMLCanvasElement>(null);
 
-  const connectUrl = typeof window !== 'undefined'
-    ? `${window.location.origin}${window.location.pathname}?connect=${myId}`
-    : '';
+  const [connectUrl, setConnectUrl] = useState('');
+  useEffect(() => {
+    if (myId) setConnectUrl(inviteLink(myId));
+  }, [myId]);
 
   useQRCode(connectUrl, qrRef);
 
@@ -75,13 +77,21 @@ export function ProfileScreen() {
       });
   }, [connectUrl]);
 
-  const handleConnect = useCallback(() => {
-    const v = connectId.trim();
-    if (!v) { toast.error('Enter a peer ID'); return; }
-    connectTo(v);
+  const pairWith = useCallback((raw: string) => {
+    const id = parseConnectId(raw);
+    if (!id) { toast.error('Paste a Nexus code or invite link'); return; }
+    if (id === myId) { toast.error('That code is this device'); return; }
+    connectTo(id);
+    setActivePeer(id);
+    setScreen('chat');
     setConnectId('');
-    toast('Connecting…');
-  }, [connectId, connectTo]);
+    setScanning(false);
+    toast('Pairing…');
+  }, [myId, connectTo, setActivePeer, setScreen]);
+
+  const handleConnect = useCallback(() => {
+    pairWith(connectId);
+  }, [connectId, pairWith]);
 
   const handleEnablePush = async () => {
     setEnablingPush(true);
@@ -132,9 +142,13 @@ export function ProfileScreen() {
               />
             ) : (
               <div className="flex items-center justify-center gap-2 group">
-                <span className="text-[20px] font-semibold text-black tracking-tight">{myName || '—'}</span>
+                <span className="flex flex-col items-center">
+                  <span className="text-[20px] font-semibold text-black tracking-tight">{myName || '—'}</span>
+                  <span className="text-[12px] text-[#a0a09a] font-normal mt-0.5">Anime name</span>
+                </span>
                 <button
                   onClick={() => { setEditing(true); setNameVal(myName); }}
+                  aria-label="Rename"
                   className="p-1 rounded-md text-[#a0a09a] hover:text-black hover:bg-[#f0f0ee] transition-all"
                 >
                   <svg className="w-3.5 h-3.5" fill="none" stroke="currentColor" strokeWidth="2" viewBox="0 0 24 24">
@@ -154,36 +168,36 @@ export function ProfileScreen() {
 
         {/* ── Push notification banner ─────────────────────────── */}
         {!pushEnabled ? (
-          <div className="bg-[#eff6ff] border border-[#dbeafe] rounded-[20px] p-5 flex items-start gap-4 shadow-[0_4px_12px_rgba(37,99,235,0.03)] animate-fadeIn">
-            <div className="w-10 h-10 rounded-xl bg-blue-100/80 flex items-center justify-center shrink-0">
-              <svg className="w-5 h-5 stroke-[#2563eb]" fill="none" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
+          <div className="bg-[#f6f6f4] border border-[#ececea] rounded-[20px] p-5 flex items-start gap-4">
+            <div className="w-10 h-10 rounded-xl bg-white border border-[#ececea] flex items-center justify-center shrink-0">
+              <svg className="w-5 h-5 stroke-[#080808]" fill="none" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
                 <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
                 <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
               </svg>
             </div>
             <div className="flex-1 space-y-1.5">
-              <p className="text-[13px] font-semibold text-[#1e3a8a] leading-tight">Enable Push Notifications</p>
-              <p className="text-[11.5px] font-sans text-[#3b82f6] leading-relaxed">
-                Get notified when someone messages or calls you — even when the tab is closed.
+              <p className="text-[13px] font-semibold text-black leading-tight">Enable notifications</p>
+              <p className="text-[12px] text-[#5a5a55] leading-relaxed">
+                Get notified when someone messages or calls you, even when the app is closed.
               </p>
               <button
                 onClick={handleEnablePush}
                 disabled={enablingPush}
-                className="px-4 py-1.5 bg-[#2563eb] hover:bg-[#1d4ed8] text-white rounded-full text-[11px] font-medium active:scale-95 disabled:opacity-50 transition-all cursor-pointer shadow-sm shadow-blue-500/10"
+                className="px-4 py-1.5 bg-[#080808] text-white rounded-full text-[12px] font-medium active:scale-95 disabled:opacity-50"
               >
                 {enablingPush ? 'Enabling…' : 'Enable now'}
               </button>
             </div>
           </div>
         ) : (
-          <div className="bg-[#f0fdf4] border border-[#dcfce7] rounded-[20px] px-5 py-3.5 flex items-center gap-3 shadow-[0_2px_8px_rgba(22,163,74,0.02)]">
-            <div className="w-8 h-8 rounded-lg bg-green-100 flex items-center justify-center shrink-0">
-              <svg className="w-4 h-4 stroke-[#16a34a]" fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
+          <div className="bg-[#f6f6f4] border border-[#ececea] rounded-[20px] px-5 py-3.5 flex items-center gap-3">
+            <div className="w-8 h-8 rounded-lg bg-white border border-[#ececea] flex items-center justify-center shrink-0">
+              <svg className="w-4 h-4 stroke-[#080808]" fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
                 <path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/>
                 <polyline points="22 4 12 14.01 9 11.01"/>
               </svg>
             </div>
-            <span className="text-[12px] font-medium text-[#15803d]">Push notifications active</span>
+            <span className="text-[12px] font-medium text-black">Notifications on</span>
           </div>
         )}
 
@@ -205,7 +219,20 @@ export function ProfileScreen() {
           >
             Copy invite link
           </button>
+          <button
+            type="button"
+            onClick={() => setScanning(true)}
+            className="w-full py-3 border border-[#080808] text-black rounded-[14px] text-[13px] font-semibold active:scale-[0.98]"
+          >
+            Scan a code
+          </button>
         </div>
+
+        <AnimatePresence>
+          {scanning && (
+            <ScanSheet onClose={() => setScanning(false)} onResult={pairWith} />
+          )}
+        </AnimatePresence>
 
         {/* ── Manual connect ───────────────────────────────────── */}
         <div className="space-y-2">
@@ -265,24 +292,20 @@ export function ProfileScreen() {
           <div className="bg-white border border-[#f0f0ed] shadow-[0_2px_8px_rgba(0,0,0,0.02)] rounded-[22px] overflow-hidden divide-y divide-[#fafaf9]">
             {/* Encryption — always on */}
             <div className="flex items-center gap-3 px-5 py-4">
-              <div className="w-8 h-8 rounded-xl bg-green-50 border border-[#dcfce7] flex items-center justify-center shrink-0">
-                <svg className="w-[15px] h-[15px] stroke-[#16a34a]" fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
+              <div className="w-8 h-8 rounded-xl bg-[#f6f6f4] border border-[#ececea] flex items-center justify-center shrink-0">
+                <svg className="w-[15px] h-[15px] stroke-[#080808]" fill="none" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" viewBox="0 0 24 24">
                   <rect x="3" y="11" width="18" height="11" rx="2"/>
                   <path d="M7 11V7a5 5 0 0 1 10 0v4"/>
                 </svg>
               </div>
               <div className="flex-1">
-                <div className="text-[13.5px] font-medium text-black">End-to-end encryption</div>
-                <div className="text-[10.5px] font-mono font-light text-[#a0a09a] mt-0.5">WebRTC DTLS · always active</div>
+                <div className="text-[15px] font-medium text-black">Encrypted</div>
+                <div className="text-[13px] text-[#6a6a64] mt-0.5">Messages, calls, and files stay between the two devices.</div>
               </div>
-              <span className="text-[10.5px] font-mono font-bold text-[#16a34a] bg-green-50 border border-green-100 rounded-[6px] px-2 py-0.5">ON</span>
             </div>
 
             {[
-              { icon: 'wifi',    label: 'Discovery broadcast', sub: 'Appear to nearby peers',    val: discoverOn,    set: setDiscoverOn },
-              { icon: 'trash',   label: 'Auto-clear messages', sub: 'Delete after session ends', val: autoClear,     set: setAutoClear  },
-              { icon: 'speaker', label: 'Synthesized sounds',  sub: 'Ambient UI sound chimes',   val: soundsEnabled, set: toggleSounds  },
-              { icon: 'shield',  label: 'TURN Privacy Mode',   sub: 'Route all traffic via TURN',val: privacyMode,   set: togglePrivacy },
+              { icon: 'speaker', label: 'Sounds', sub: 'A soft tone when a message arrives', val: soundsEnabled, set: toggleSounds },
             ].map(({ icon, label, sub, val, set }) => (
               <div key={label} className="flex items-center gap-3 px-5 py-4">
                 <div className="w-8 h-8 rounded-xl bg-[#fafaf9] border border-[#f0f0ed] flex items-center justify-center shrink-0">

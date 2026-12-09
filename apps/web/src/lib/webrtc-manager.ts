@@ -197,7 +197,10 @@ export class WebRTCManager {
     const ls     = typeof localStorage !== 'undefined';
     this.myId    = (ls && localStorage.getItem('nexus_id'))   || nanoid(16);
     this.myName  = (ls && localStorage.getItem('nexus_name')) || randomAnimeName();
-    if (ls) localStorage.setItem('nexus_id', this.myId);
+    if (ls) {
+      localStorage.setItem('nexus_id', this.myId);
+      localStorage.setItem('nexus_name', this.myName);
+    }
 
     // Clean up any stale temp files from OPFS on startup to prevent storage leaks
     if (typeof navigator !== 'undefined' && navigator.storage && navigator.storage.getDirectory) {

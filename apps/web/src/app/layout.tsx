@@ -1,25 +1,30 @@
 import type { Metadata, Viewport } from 'next';
-import { DM_Sans, DM_Mono }       from 'next/font/google';
-import { Toaster }                 from 'sonner';
+import localFont from 'next/font/local';
+import { Toaster } from 'sonner';
 import './globals.css';
 
-const dmSans = DM_Sans({
-  subsets:  ['latin'],
+// Vendored SIL OFL files in src/fonts. next/font/google fetches Google at build time
+// and the CSS it returns is not stable across machines (Node 26 on macOS failed with
+// "Cannot read properties of null (reading '1')" in the Google font loader).
+// Inter (SIL OFL, src/fonts/OFL-Inter.txt): the one face for everything, ChatGPT-style. Weights 400/500/600.
+const inter = localFont({
+  src: [{ path: '../fonts/Inter-Variable.woff2', weight: '100 900', style: 'normal' }],
   variable: '--font-sans',
-  weight:   ['300', '400', '500'],
-  display:  'swap',
+  display: 'swap',
 });
 
-const dmMono = DM_Mono({
-  subsets:  ['latin'],
+const dmMono = localFont({
+  src: [
+    { path: '../fonts/DMMono-300.ttf', weight: '300', style: 'normal' },
+    { path: '../fonts/DMMono-400.ttf', weight: '400', style: 'normal' },
+  ],
   variable: '--font-mono',
-  weight:   ['300', '400'],
-  display:  'swap',
+  display: 'swap',
 });
 
 export const metadata: Metadata = {
-  title:       'nexusgo',
-  description: 'Instant, private, serverless communication. No accounts. No cloud.',
+  title:       'NexusGo',
+  description: 'Chat, voice notes, and files with anyone on your Wi-Fi. No account.',
   manifest:    '/manifest.json',
   metadataBase: new URL('https://nexusgo.me'),
   icons: {
@@ -28,21 +33,21 @@ export const metadata: Metadata = {
     apple: '/icon-192.png',
   },
   openGraph: {
-    title:       'nexusgo',
-    description: 'Instant peer-to-peer communication. No accounts. No cloud.',
+    title:       'NexusGo',
+    description: 'Chat, voice notes, and files with anyone on your Wi-Fi. No account.',
     url:         'https://nexusgo.me',
-    siteName:    'nexusgo',
+    siteName:    'NexusGo',
     type:        'website',
   },
   twitter: {
     card:        'summary',
-    title:       'nexusgo',
-    description: 'Instant peer-to-peer communication. No accounts. No cloud.',
+    title:       'NexusGo',
+    description: 'Chat, voice notes, and files with anyone on your Wi-Fi. No account.',
   },
   other: {
     'mobile-web-app-capable':          'yes',
     'apple-mobile-web-app-capable':    'yes',
-    'apple-mobile-web-app-title':      'nexusgo',
+    'apple-mobile-web-app-title':      'NexusGo',
     'apple-mobile-web-app-status-bar': 'default',
   },
 };
@@ -52,30 +57,34 @@ export const viewport: Viewport = {
   initialScale:    1,
   maximumScale:    1,
   userScalable:    false,
-  themeColor:      '#ffffff',
+  themeColor:      '#FFFFFF',
   viewportFit:     'cover',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="en" className={`${dmSans.variable} ${dmMono.variable}`}>
-      <body className="font-sans antialiased bg-white text-black">
+    <html lang="en" className={`${inter.variable} ${dmMono.variable}`}>
+      <body className="antialiased">
         {children}
         <Toaster
           position="bottom-center"
           offset={84}
+          // Phones use mobileOffset; keep toasts above the tab bar and the composer.
+          mobileOffset={{ bottom: 84, left: 16, right: 16 }}
           toastOptions={{
+            actionButtonStyle: { height: 44, margin: '-10px -4px -10px 8px', padding: '0 14px', borderRadius: 999, background: 'var(--toast-action)', color: 'var(--toast-ink)', fontWeight: 600, fontSize: 15 },
             style: {
-              background:    '#080808',
-              color:         '#fff',
+              background:    'var(--toast-bg)',
+              color:         'var(--toast-ink)',
               border:        'none',
-              borderRadius:  '100px',
-              fontFamily:    'var(--font-mono)',
-              fontSize:      '11px',
-              fontWeight:    '300',
-              letterSpacing: '0.025em',
-              padding:       '10px 18px',
-              boxShadow:     '0 4px 28px rgba(0,0,0,0.18)',
+              borderRadius:  '999px',
+              fontFamily:    'var(--font-sans), Inter, sans-serif',
+              fontSize:      '15px',
+              fontWeight:    '500',
+              letterSpacing: '0',
+              textTransform: 'none',
+              padding:       '14px 16px',
+              boxShadow:     'none',
             },
           }}
         />

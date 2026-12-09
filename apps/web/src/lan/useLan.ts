@@ -148,8 +148,9 @@ type NativeLan = {
   clearShare(): Promise<void>;
   traceGet(): Promise<{ mode: TraceMode; debugMs: number }>;
   traceSet(opts: { mode: TraceMode; debugMs?: number }): Promise<{ mode: TraceMode; debugMs: number }>;
-  dropStart(opts: { id?: string; ttlMs?: number }): Promise<DropState>;
+  dropStart(opts: { id?: string; ttlMs?: number; folder?: boolean }): Promise<DropState>;
   dropPick(): Promise<{ cancelled?: boolean; name?: string; size?: number; mime?: string }>;
+  dropPickFolder(): Promise<{ cancelled?: boolean; folder?: boolean }>;
   dropStop(): Promise<void>;
   dropStatus(): Promise<DropState>;
   hotspotStart(): Promise<HotspotState>;
@@ -821,6 +822,14 @@ export function useLan() {
       setDrop(await nativeApi.current.dropStart({}));
     } catch (err) { setDrop({ active: false, error: err instanceof Error ? err.message : 'Could not start the guest drop.' }); }
   }, []);
+  const dropPickFolderAndStart = useCallback(async () => {
+    if (!nativeApi.current?.dropPickFolder) { setDrop({ active: false, error: 'Guest drop needs the Android app.' }); return; }
+    try {
+      const picked = await nativeApi.current.dropPickFolder();
+      if (picked.cancelled) return;
+      setDrop(await nativeApi.current.dropStart({ folder: true }));
+    } catch (err) { setDrop({ active: false, error: err instanceof Error ? err.message : 'Could not share that folder.' }); }
+  }, []);
   const dropClose = useCallback(async () => {
     setDrop(null);
     try { await nativeApi.current?.dropStop?.(); } catch { /* already stopped */ }
@@ -912,7 +921,7 @@ export function useLan() {
   return {
     me, peers: peers.filter(peer => !blockedIds.includes(peer.id)), blockedPeers: peers.filter(peer => blockedIds.includes(peer.id)), blockedIds, messages, ready, started, demo, transfers, typing, nativeFiles,
     waiting: [...waiting, ...Object.values(nativeWaiting)],
-    drop, setDrop, dropStart, dropPickAndStart, dropClose,
+    drop, setDrop, dropStart, dropPickAndStart, dropPickFolderAndStart, dropClose,
     hotspot, setHotspotOn,
     rename, sendChat, pickFile, retryMessage, sendTyping, sendFile, cancelTransfer, pauseTransfer, resumeTransfer, sendReact, sendAbout, sendAvatar, sendReceipt, deleteMessage, undoDelete, openFile, editMessage, saveToDevice, clearChat, unblock, setMute, storage, clearCache, share, trace, setTrace,
     requestNotifications, eraseLocal, subscribe, watch, block, localNetworkAllowed, readClip, pendingShare, sendToMany, clearShare,

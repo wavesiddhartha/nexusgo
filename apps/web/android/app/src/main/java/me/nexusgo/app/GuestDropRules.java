@@ -92,6 +92,19 @@ final class GuestDropRules {
         return n.isEmpty() ? "file" : n;
     }
 
+    /** Safe relative path for a zip entry: no absolute paths, no "..", no control characters. */
+    static String cleanPath(String path) {
+        if (path == null) return "file";
+        StringBuilder out = new StringBuilder();
+        for (String part : path.replace('\\', '/').split("/")) {
+            String p = part.replaceAll("[\\x00-\\x1f\"]", "_").trim();
+            if (p.isEmpty() || p.equals(".") || p.equals("..")) continue;
+            if (out.length() > 0) out.append('/');
+            out.append(p);
+        }
+        return out.length() == 0 ? "file" : out.toString();
+    }
+
     static String htmlEscape(String s) {
         if (s == null) return "";
         return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace("\"", "&quot;").replace("'", "&#39;");

@@ -69,6 +69,50 @@ final class GuestDrop {
         String mime = "application/octet-stream";
     }
 
+    /**
+     * Lists a picked folder (and its subfolders) into a zip source. Names keep their relative paths.
+     * Capped at 5000 files so a huge tree can't hang the picker; empty folders give a clear error.
+     */
+    static Source fromTree(Context context, Uri tree) throws Exception {
+        Source src = new Source();
+        src.zip = true;
+        src.mime = "application/zip";
+        android.content.ContentResolver cr = context.getContentResolver();
+        String rootId = android.provider.DocumentsContract.getTreeDocumentId(tree);
+        String rootName = "folder";
+        try (android.database.Cursor c = cr.query(android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, rootId),
+            new String[] { android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME }, null, null, null)) {
+            if (c != null && c.moveToFirst() && !c.isNull(0)) rootName = c.getString(0);
+        }
+        src.name = GuestDropRules.cleanName(rootName) + ".zip";
+        java.util.ArrayDeque<String[]> todo = new java.util.ArrayDeque<>();
+        todo.add(new String[] { rootId, "" });
+        while (!todo.isEmpty() && src.uris.size() < 5000) {
+            String[] dir = todo.poll();
+            Uri children = android.provider.DocumentsContract.buildChildDocumentsUriUsingTree(tree, dir[0]);
+            try (android.database.Cursor c = cr.query(children, new String[] {
+                android.provider.DocumentsContract.Document.COLUMN_DOCUMENT_ID,
+                android.provider.DocumentsContract.Document.COLUMN_DISPLAY_NAME,
+                android.provider.DocumentsContract.Document.COLUMN_MIME_TYPE,
+                android.provider.DocumentsContract.Document.COLUMN_SIZE }, null, null, null)) {
+                while (c != null && c.moveToNext()) {
+                    String id = c.getString(0);
+                    String name = c.isNull(1) ? "file" : c.getString(1).replace("/", "_");
+                    String mime = c.isNull(2) ? "" : c.getString(2);
+                    if (android.provider.DocumentsContract.Document.MIME_TYPE_DIR.equals(mime)) {
+                        todo.add(new String[] { id, dir[1] + name + "/" });
+                    } else {
+                        src.uris.add(android.provider.DocumentsContract.buildDocumentUriUsingTree(tree, id));
+                        src.names.add(dir[1] + name);
+                        src.sizes.add(c.isNull(3) ? -1L : c.getLong(3));
+                    }
+                }
+            }
+        }
+        if (src.uris.isEmpty()) throw new IllegalArgumentException("That folder is empty");
+        return src;
+    }
+
     private static final class Session {
         ServerSocket server;
         String token;
@@ -289,7 +333,7 @@ final class GuestDrop {
                 byte[] buf = new byte[BUFFER];
                 java.util.Set<String> used = new java.util.HashSet<>();
                 for (int i = 0; i < src.uris.size(); i++) {
-                    String name = unique(used, GuestDropRules.cleanName(src.names.get(i)));
+                    String name = unique(used, GuestDropRules.cleanPath(src.names.get(i)));
                     zip.putNextEntry(new ZipEntry(name));
                     try (InputStream in = context.getContentResolver().openInputStream(src.uris.get(i))) {
                         if (in != null) {
@@ -299,6 +343,9 @@ final class GuestDrop {
                                 zip.write(buf, 0, n);
                             }
                         }
+                    } catch (java.io.FileNotFoundException | SecurityException gone) {
+                        // A file removed or locked since the folder was picked: leave its entry empty, keep the rest.
+                        Log.w(TAG, "drop skip " + name);
                     }
                     zip.closeEntry();
                 }

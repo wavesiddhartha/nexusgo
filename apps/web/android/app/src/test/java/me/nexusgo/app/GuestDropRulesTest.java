@@ -72,6 +72,14 @@ public class GuestDropRulesTest {
         assertNull(GuestDropRules.parseRange("bytes=0-", 0));
     }
 
+    @Test public void zipPathsStayInsideTheZip() {
+        assertEquals("Photos/a.jpg", GuestDropRules.cleanPath("Photos/a.jpg"));
+        assertEquals("etc/passwd", GuestDropRules.cleanPath("../../etc/passwd"));
+        assertEquals("a/b.txt", GuestDropRules.cleanPath("/a//./b.txt"));
+        assertEquals("file", GuestDropRules.cleanPath(".."));
+        assertEquals("a_b", GuestDropRules.cleanPath("a\nb"));
+    }
+
     @Test public void expiry() {
         assertFalse(GuestDropRules.expired(100, 200));
         assertTrue(GuestDropRules.expired(200, 200));

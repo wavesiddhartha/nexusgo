@@ -183,6 +183,7 @@ public class NexusLanPlugin extends Plugin {
 
     // ── QR guest drop ─────────────────────────────────────────────────────────────────────────
     private Uri dropPicked;
+    private Uri dropTree;
 
     private void wireDrop() {
         GuestDrop.setListener(ev -> post(ev));
@@ -206,6 +207,11 @@ public class NexusLanPlugin extends Plugin {
                     name = info.getString("name", "file");
                     mime = info.getString("mime", "application/octet-stream");
                     size = info.optLong("size", -1);
+                } else if (call.getBoolean("folder", false)) {
+                    if (dropTree == null) throw new IllegalArgumentException("Pick a folder to share");
+                    GuestDrop.Source tree = GuestDrop.fromTree(getContext().getApplicationContext(), dropTree);
+                    call.resolve(GuestDrop.start(getContext().getApplicationContext(), tree, call.getData().optLong("ttlMs", 0)));
+                    return;
                 } else if (dropPicked != null) {
                     uri = dropPicked;
                     String[] meta = describe(uri);
@@ -253,6 +259,31 @@ public class NexusLanPlugin extends Plugin {
         o.put("name", meta[0]);
         o.put("mime", meta[1]);
         o.put("size", Long.parseLong(meta[2]));
+        call.resolve(o);
+    }
+
+    /** Picks a folder (Storage Access Framework) to share by QR as a zip. */
+    @PluginMethod
+    public void dropPickFolder(PluginCall call) {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE);
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivityForResult(call, intent, "dropPickedFolder");
+    }
+
+    @ActivityCallback
+    private void dropPickedFolder(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        Intent data = result.getData();
+        Uri uri = data == null ? null : data.getData();
+        if (result.getResultCode() != Activity.RESULT_OK || uri == null) {
+            JSObject none = new JSObject();
+            none.put("cancelled", true);
+            call.resolve(none);
+            return;
+        }
+        dropTree = uri;
+        JSObject o = new JSObject();
+        o.put("folder", true);
         call.resolve(o);
     }
 

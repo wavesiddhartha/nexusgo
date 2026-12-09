@@ -301,7 +301,7 @@ function LanAppInner() {
           <FilesView messages={lan.messages} peers={lan.peers} transfers={Object.values(lan.transfers)} now={now} onCancel={id => lan.cancelTransfer(id)} onPause={lan.nativeFiles ? lan.pauseTransfer : undefined} onResume={lan.nativeFiles ? lan.resumeTransfer : undefined} onOpen={(id, msgId) => openAt(id, msgId)} onOpenFile={openFile} onSaveFile={saveFile}
             onDelete={(peerId, id, everyone) => { lan.deleteMessage(peerId, id, everyone); toast('Deleted', { id: 'deleted', duration: UNDO_MS - 500, action: { label: 'Undo', onClick: () => lan.undoDelete(id) } }); }}
             onShare={target => void lan.share(target).catch(err => toast.error(err instanceof Error ? err.message : 'Could not share'))}
-            onDrop={(id, pick) => void (pick ? lan.dropPickAndStart() : lan.dropStart({ id }))} />
+            onDrop={(id, pick) => void (pick === 'folder' ? lan.dropPickFolderAndStart() : pick ? lan.dropPickAndStart() : lan.dropStart({ id }))} />
         ) : (
           <ChatList
             ready={lan.ready}
@@ -1303,9 +1303,10 @@ function FilesView({
   onSaveFile: (id: string) => void;
   onDelete: (peerId: string, id: string, everyone: boolean) => void;
   onShare: (target: { id?: string; text?: string }) => void;
-  onDrop?: (id: string, pick?: boolean) => void;
+  onDrop?: (id: string, pick?: 'file' | 'folder') => void;
 }) {
   const [tab, setTab] = useState<FileTab>('media');
+  const [qrChoice, setQrChoice] = useState(false);
   const [who, setWho] = useState<Who>('all');
   const [query, setQuery] = useState('');
   const [menu, setMenu] = useState<{ msg: LanMessage; url?: string } | null>(null);
@@ -1327,7 +1328,15 @@ function FilesView({
 
   return (
     <div className="flex-1 overflow-y-auto">
-      <LargeTitle title="Files" trailing={onDrop ? <RoundButton icon="qr" label="Share a file by QR" onClick={() => onDrop('', true)} /> : undefined} />
+      <LargeTitle title="Files" trailing={onDrop ? <RoundButton icon="qr" label="Share by QR" onClick={() => setQrChoice(true)} /> : undefined} />
+      <Sheet open={qrChoice} onClose={() => setQrChoice(false)} label="Share by QR">
+        <p className="pt-2 text-[17px] font-semibold">Share by QR</p>
+        <p className="pt-1 text-[13px]" style={{ color: 'var(--ink-soft)' }}>Anyone on the same Wi-Fi can download it in a browser. No app needed.</p>
+        <SheetGroup>
+          <SheetAction icon="document" label="Share a file by QR" onClick={() => { setQrChoice(false); onDrop?.('', 'file'); }} />
+          <SheetAction icon="folder-open" label="Share folder by QR" last onClick={() => { setQrChoice(false); onDrop?.('', 'folder'); }} />
+        </SheetGroup>
+      </Sheet>
       <div className="px-5 pt-5">
         <SearchField value={query} onChange={setQuery} label="Search files and links" placeholder="Search files and links" />
         <FilterPills label="Kind" value={tab} onChange={setTab} className="mt-4"

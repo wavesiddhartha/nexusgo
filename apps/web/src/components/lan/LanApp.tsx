@@ -15,6 +15,7 @@ import { Avatar, AVATAR_COLORS, AVATAR_COLOR_KEYS, AVATAR_EMOJI, avatarKey, init
 import { CoachMark, useTip } from '@/components/lan/Coach';
 import { Icon, type IconName } from '@/components/lan/Icon';
 import { useChatBg, BACKGROUNDS, type BgId } from '@/lan/chatbg';
+import { useStars } from '@/lan/starred';
 import { ChatBg, ChatBgPicker } from '@/components/lan/ChatBg';
 import { AstryxRoot, Sheet, SheetAction, SheetGroup, warmSheets } from '@/components/lan/Sheet';
 import { CONTACT } from '@/legal/copy';
@@ -49,6 +50,9 @@ function LanAppInner() {
   }, []);
   const [tab, setTab] = useState<Tab>('chats');
   const [openId, setOpenId] = useState<string | null>(null);
+  // A message to scroll to once its chat opens (search results, starred list).
+  const [jump, setJump] = useState<string | null>(null);
+  const openAt = useCallback((peerId: string, msgId?: string) => { setTab('chats'); setOpenId(peerId); setJump(msgId || null); }, []);
   const [legal, setLegal] = useState<LegalKind | null>(null);
   const [intro, setIntro] = useState(true);
   const [setupName, setSetupName] = useState('');
@@ -220,6 +224,8 @@ function LanAppInner() {
             waiting={lan.waiting.filter(item => item.peerId === openPeer.id)}
             now={now}
             onBack={() => setOpenId(null)}
+            jumpId={jump}
+            onJumped={() => setJump(null)}
             onSend={(text, reply) => { playSentSound(); void lan.sendChat(openPeer.id, text, reply).catch(() => undefined); }} // the bubble itself turns into a red Not delivered
             onTyping={on => void lan.sendTyping(openPeer.id, on).catch(() => undefined)}
             onFile={(file, ms) => { void lan.sendFile(openPeer.id, file, ms).catch(err => toast.error(err instanceof Error ? err.message : 'Send failed')); }}
@@ -265,6 +271,8 @@ function LanAppInner() {
             onPreviewSound={sound => void lan.previewSound(sound).catch(() => undefined)}
             onAlerts={on => void toggleAlerts(on)}
             peers={lan.peers}
+            messages={lan.messages}
+            onJump={openAt}
             blocked={lan.blockedIds.map(id => { const person = [...lan.blockedPeers, ...lan.peers].find(item => item.id === id); return { id, name: person?.name || `Phone ${id.slice(0, 4).toUpperCase()}`, avatar: person?.avatar }; })}
             onUnblock={id => void lan.unblock(id).then(() => toast('Unblocked')).catch(() => toast.error('Could not unblock'))}
             loadStorage={lan.storage}
@@ -272,7 +280,7 @@ function LanAppInner() {
             onErase={() => lan.eraseLocal().then(() => toast('Deleted on this phone')).catch(err => toast.error(err instanceof Error ? err.message : 'Could not delete'))}
           />
         ) : tab === 'files' ? (
-          <FilesView messages={lan.messages} peers={lan.peers} transfers={Object.values(lan.transfers)} now={now} onCancel={id => lan.cancelTransfer(id)} onOpen={id => { setTab('chats'); setOpenId(id); }} onOpenFile={openFile} onSaveFile={saveFile}
+          <FilesView messages={lan.messages} peers={lan.peers} transfers={Object.values(lan.transfers)} now={now} onCancel={id => lan.cancelTransfer(id)} onOpen={(id, msgId) => openAt(id, msgId)} onOpenFile={openFile} onSaveFile={saveFile}
             onDelete={(peerId, id, everyone) => { lan.deleteMessage(peerId, id, everyone); toast('Deleted', { id: 'deleted', duration: UNDO_MS - 500, action: { label: 'Undo', onClick: () => lan.undoDelete(id) } }); }}
             onShare={target => void lan.share(target).catch(err => toast.error(err instanceof Error ? err.message : 'Could not share'))} />
         ) : (
@@ -283,7 +291,7 @@ function LanAppInner() {
             messages={lan.messages}
             typing={lan.typing}
             now={now}
-            onOpen={id => { setTab('chats'); setOpenId(id); }}
+            onOpen={openAt}
             askPerm={(askPerm || needLan) && !lan.demo}
             needLan={needLan}
             onAllow={allowPerms}
@@ -365,7 +373,7 @@ function ChatList({
   messages: Record<string, LanMessage[]>;
   typing: Record<string, number>;
   now: number;
-  onOpen: (id: string) => void;
+  onOpen: (id: string, msgId?: string) => void;
   askPerm: boolean;
   needLan?: boolean;
   onAllow: () => void;
@@ -613,7 +621,7 @@ function WifiPill({ ready, count }: { ready: boolean; count: number }) {
 /* ── Chat ───────────────────────────────────────────────────────────────── */
 
 function ChatView({
-  peer, messages, typing, transfers, waiting, now, onBack, onSend, onTyping, onFile, onCancel, onDelete, onRetry, onReact, onOpenFile, onEdit, onSaveFile, onShareFile, onPick, myId, onBlock,
+  peer, messages, typing, transfers, waiting, now, onBack, onSend, onTyping, onFile, onCancel, onDelete, onRetry, onReact, onOpenFile, onEdit, onSaveFile, onShareFile, onPick, myId, onBlock, jumpId, onJumped,
   onNudge, nudgeWait, peerAlerts, onPeerAlerts,
 }: {
   onEdit: (id: string, text: string) => void;
@@ -641,6 +649,8 @@ function ChatView({
   onPick?: (kind: 'any' | 'media') => void;
   myId: string;
   onBlock: () => void;
+  jumpId?: string | null;
+  onJumped?: () => void;
 }) {
   const [peerMenu, setPeerMenu] = useState<'menu' | 'confirm' | 'bg' | null>(null);
   const [attach, setAttach] = useState(false);
@@ -679,12 +689,24 @@ function ChatView({
       const node = scroller.current?.querySelector<HTMLElement>(`[data-msg="${CSS.escape(id)}"]`);
       if (!node) { toast('That message is no longer here'); return; }
       node.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      // Pictures above may still be decoding and push it away; settle it once more without animation.
+      window.setTimeout(() => {
+        const box = scroller.current?.getBoundingClientRect();
+        const at = node.getBoundingClientRect();
+        if (box && (at.top < box.top + 40 || at.bottom > box.bottom - 40)) node.scrollIntoView({ block: 'center' });
+      }, 520);
       node.animate([{ opacity: 1, transform: 'none' }, { opacity: 0.45, transform: 'scale(1.03)' }, { opacity: 1, transform: 'none' }, { opacity: 0.45, transform: 'scale(1.03)' }, { opacity: 1, transform: 'none' }], { duration: 1100, easing: 'ease-in-out', delay: 250 });
     };
     const index = shown.findIndex(item => item.id === id);
     if (index >= 0 && index < offset) { setLimit(shown.length - index + 10); requestAnimationFrame(() => requestAnimationFrame(reveal)); return; }
     reveal();
   }
+  useEffect(() => {
+    if (!jumpId) return;
+    const timer = window.setTimeout(() => { jumpTo(jumpId); onJumped?.(); }, 280); // after the push transition
+    return () => window.clearTimeout(timer);
+  }, [jumpId]); // eslint-disable-line react-hooks/exhaustive-deps
+  const stars = useStars();
   const [voice, setVoice] = useState<{ restore?: VoiceClip } | null>(null);
   const [atBottom, setAtBottom] = useState(true);
   const [unseen, setUnseen] = useState(0);
@@ -940,7 +962,8 @@ function ChatView({
           const radius = msg.mine
             ? `${R}px ${joinsPrev ? r : R}px ${joinsNext ? r : R}px ${R}px`
             : `${joinsPrev ? r : R}px ${R}px ${R}px ${joinsNext ? r : R}px`;
-          const showMeta = tail || (!!msg.edited && !msg.deleted);
+          const starred = !msg.deleted && stars.has(msg.id);
+          const showMeta = tail || starred || (!!msg.edited && !msg.deleted);
           const reactions = msg.reactions?.length && !msg.deleted ? groupReactionList(msg.reactions) : [];
           const isSel = !!selected?.includes(msg.id);
           return (
@@ -1023,7 +1046,7 @@ function ChatView({
                     </div>
                   )}
                 </div>
-                {showMeta && <Meta msg={msg} lifted={reactions.length > 0} />}
+                {showMeta && <Meta msg={msg} starred={starred} lifted={reactions.length > 0} />}
                 {(msg.id === statusId || (msg.mine && msg.receipt === 'failed')) && <Status msg={msg} onRetry={msg.text ? () => onRetry(msg.id) : undefined} />}
               </div>
             </div>
@@ -1080,6 +1103,8 @@ function ChatView({
           onInfo={() => { setInfo(menu.msg); setMenu(null); }}
           onOpen={menu.msg.file && canOpenFile(menu.msg.file) ? () => { onOpenFile(menu.msg.id); setMenu(null); } : undefined}
           onShare={menu.msg.file && canOpenFile(menu.msg.file) ? () => { onShareFile(menu.msg.id); setMenu(null); } : undefined}
+          onStar={!menu.msg.deleted ? () => { const on = !stars.has(menu.msg.id); stars.toggle(peer.id, menu.msg.id); setMenu(null); toast(on ? 'Starred' : 'Unstarred', { description: on ? 'Find it in Profile, Starred.' : undefined }); } : undefined}
+          starred={stars.has(menu.msg.id)}
           onRetry={menu.msg.receipt === 'failed' && menu.msg.text ? () => { onRetry(menu.msg.id); setMenu(null); } : undefined}
           onDelete={() => { const target = menu.msg; setMenu(null); setConfirmDelete([target]); }}
           quick={quickReactions(recent)}
@@ -1206,9 +1231,10 @@ function Tail({ mine, color }: { mine: boolean; color: string }) {
   );
 }
 
-function Meta({ msg, lifted }: { msg: LanMessage; lifted?: boolean }) {
+function Meta({ msg, lifted, starred }: { msg: LanMessage; lifted?: boolean; starred?: boolean }) {
   return (
     <span className={`nx-micro inline-flex items-center gap-1 px-0.5 leading-none tabular-nums ${lifted ? 'mt-4' : 'mt-1.5'}`} style={{ color: 'var(--ink-faint)' }}>
+      {starred && <Icon name="star" size={11} label="Starred" />}
       {msg.edited && !msg.deleted && <span>Edited ·</span>}
       {clock(msg.ts)}
     </span>
@@ -1242,7 +1268,7 @@ function FilesView({
   transfers: LanTransfer[];
   now: number;
   onCancel: (id: string) => void;
-  onOpen: (id: string) => void;
+  onOpen: (id: string, msgId?: string) => void;
   onOpenFile: (id: string) => void;
   onSaveFile: (id: string) => void;
   onDelete: (peerId: string, id: string, everyone: boolean) => void;
@@ -1263,7 +1289,7 @@ function FilesView({
   const voice = byKind('voice');
   const links = extractLinks(all).filter(link => matchesFilter({ mine: link.mine, text: `${link.title} ${link.url} ${nameOf(link.peerId)}`, domain: link.domain }, who, query));
   const count = { media: media.length, files: docs.length, links: links.length, voice: voice.length }[tab];
-  const open = (item: LanMessage) => (item.file && canOpenFile(item.file) ? onOpenFile(item.id) : onOpen(item.peerId));
+  const open = (item: LanMessage) => (item.file && canOpenFile(item.file) ? onOpenFile(item.id) : onOpen(item.peerId, item.id));
   const byline = (item: { mine: boolean; peerId: string; ts: number }) => `${item.mine ? 'You' : nameOf(item.peerId)} · ${when(item.ts, now)}`;
 
   return (
@@ -1357,7 +1383,7 @@ function FilesView({
               {menu.url
                 ? <SheetAction icon="open" label="Open link" onClick={() => { window.open(menu.url, '_blank', 'noopener'); setMenu(null); }} />
                 : <SheetAction icon="open" label="Open" onClick={() => { open(menu.msg); setMenu(null); }} />}
-              <SheetAction icon="chatbubble" label="Show in chat" onClick={() => { onOpen(menu.msg.peerId); setMenu(null); }} />
+              <SheetAction icon="chatbubble" label="Show in chat" onClick={() => { onOpen(menu.msg.peerId, menu.msg.id); setMenu(null); }} />
               <SheetAction icon="share" label="Share" onClick={() => { onShare(menu.url ? { text: menu.url } : { id: menu.msg.id }); setMenu(null); }} />
               {!menu.url && !menu.msg.mine && menu.msg.file && canOpenFile(menu.msg.file) && <SheetAction icon="download" label="Save to device" onClick={() => { onSaveFile(menu.msg.id); setMenu(null); }} />}
               {menu.msg.mine && <SheetAction icon="trash" label="Delete for everyone" danger onClick={() => { onDelete(menu.msg.peerId, menu.msg.id, true); setMenu(null); }} />}
@@ -1403,7 +1429,7 @@ function TransferCard({ transfer, now, onCancel, wide }: { transfer: LanTransfer
 /* ── You ────────────────────────────────────────────────────────────────── */
 
 function ProfileView({
-  me, onRename, onOpen, onErase, settings, onSound, onPreviewSound, onAlerts, onAvatar, blocked, onUnblock, loadStorage, onClearCache, peers,
+  me, onRename, onOpen, onErase, settings, onSound, onPreviewSound, onAlerts, onAvatar, blocked, onUnblock, loadStorage, onClearCache, peers, messages, onJump,
 }: {
   onAvatar: (key: string) => Promise<void>;
   settings: LanSettings | null;
@@ -1419,10 +1445,12 @@ function ProfileView({
   loadStorage: () => Promise<LanStorage | null>;
   onClearCache: () => Promise<void>;
   peers: LanPeer[];
+  messages: Record<string, LanMessage[]>;
+  onJump: (peerId: string, msgId: string) => void;
 }) {
   const [name, setName] = useState(me?.name || '');
   const [confirm, setConfirm] = useState(false);
-  const [sheet, setSheet] = useState<'sound' | 'name' | 'avatar' | 'blocked' | 'storage' | 'bg' | null>(null);
+  const [sheet, setSheet] = useState<'sound' | 'name' | 'avatar' | 'blocked' | 'storage' | 'bg' | 'starred' | null>(null);
   const chatBg = useChatBg();
   const [store, setStore] = useState<LanStorage | null>(null);
   const [version, setVersion] = useState('');
@@ -1437,6 +1465,10 @@ function ProfileView({
   const alertsOff = settings?.alertsOff.length || 0;
   const deviceId = (me?.id || '').replace(/(.{4})(?=.)/g, '$1 ').toUpperCase();
   const peerName = (id: string) => peers.find(peer => peer.id === id)?.name;
+  const { stars } = useStars();
+  const starred = useMemo(() => stars
+    .map(star => ({ star, msg: messages[star.peerId]?.find(item => item.id === star.id) }))
+    .filter((row): row is { star: typeof row.star; msg: LanMessage } => !!row.msg && !row.msg.deleted), [stars, messages]);
   return (
     <div className="flex-1 overflow-y-auto pb-12" style={{ background: 'var(--bg)' }}>
       <LargeTitle title="Profile" />
@@ -1455,6 +1487,7 @@ function ProfileView({
       </div>
 
       <Card label="Chat">
+        <CardRow icon="star" label="Starred" value={starred.length ? String(starred.length) : 'None'} onClick={() => setSheet('starred')} />
         <CardRow icon="images" label="Chat background" value={BACKGROUNDS.find(b => b.id === chatBg.global)?.label} onClick={() => setSheet('bg')} last />
       </Card>
       <Card label="Notifications and sound">
@@ -1505,6 +1538,20 @@ function ProfileView({
               className={`nx-row-label flex min-h-[52px] w-full items-center gap-3 px-0 text-left active:bg-[var(--fill)] ${index < list.length - 1 ? 'border-b' : ''}`} style={{ borderColor: 'var(--line)', fontWeight: settings?.sound === sound ? 600 : 400, color: 'var(--ink)' }}>
               <span className="flex-1">{SOUND_LABELS[sound] || sound}</span>
               {settings?.sound === sound && <Icon name="checkmark" size={20} />}
+            </button>
+          ))}
+        </SheetGroup>
+      </Sheet>
+      <Sheet open={sheet === 'starred'} onClose={() => setSheet(null)} label="Starred">
+        <p className="pt-2 text-[20px]" style={SERIF}>Starred</p>
+        <p className="pt-2 text-[14px]" style={{ color: 'var(--ink-soft)' }}>Hold a message and tap Star to keep it here. Only you see your stars.</p>
+        <SheetGroup>
+          {starred.length === 0 && <p className="py-5 text-[14px]" style={{ color: 'var(--ink-soft)' }}>Nothing starred yet.</p>}
+          {starred.map(({ star, msg }, index) => (
+            <button key={star.id} type="button" onClick={() => { setSheet(null); onJump(star.peerId, star.id); }}
+              className={`flex min-h-[60px] w-full flex-col justify-center gap-0.5 py-2 text-left active:bg-[var(--fill)] ${index < starred.length - 1 ? 'border-b' : ''}`} style={{ borderColor: 'var(--line)' }}>
+              <span className="nx-micro" style={{ color: 'var(--ink-faint)' }}>{msg.mine ? 'You' : peerName(star.peerId) || 'Someone'} · {clock(msg.ts)}</span>
+              <span className="line-clamp-2 text-[16px]">{snippetOf(msg)}</span>
             </button>
           ))}
         </SheetGroup>

@@ -5,8 +5,7 @@ import {
   CircleUser, CircleX, Clock, CloudOff, Copy, Download, Ellipsis, ExternalLink, Eye, File, FileText, Flag, FolderOpen, Heart,
   Image, Images, Info, Lock, Megaphone, MessageCircle, MessagesSquare, Mic, Music, Palette, Pause, Pencil, Pin, Play, Plus,
   Reply, RotateCw, Search, Send, ShieldCheck, Smartphone, Smile, Sparkles, Trash2, User, Users, Wifi, X, MailOpen, CircleDot,
-  Video, Link, BellOff, HardDrive, Share2, ArrowDown, type LucideIcon,
-} from 'lucide-react';
+  Video, Link, BellOff, HardDrive, Share2, ArrowDown, type LucideIcon, Star, Clipboard } from 'lucide-react';
 
 /**
  * NexusGo UI icons: Lucide (ISC, https://lucide.dev), outline only.
@@ -23,7 +22,7 @@ const ICONS = {
   notifications: Bell, open: ExternalLink, pause: Pause, pencil: Pencil, people: Users, person: User, 'person-circle': CircleUser,
   'phone-portrait': Smartphone, pin: Pin, play: Play, reload: RotateCw, search: Search, send: Send, 'shield-checkmark': ShieldCheck,
   sparkles: Sparkles, 'stop-circle': CircleStop, time: Clock, trash: Trash2, wifi: Wifi,
-  'mail-open': MailOpen, 'circle-dot': CircleDot, videocam: Video, link: Link, 'notifications-off': BellOff, storage: HardDrive, share: Share2, 'arrow-down': ArrowDown,
+  'mail-open': MailOpen, 'circle-dot': CircleDot, videocam: Video, link: Link, 'notifications-off': BellOff, storage: HardDrive, share: Share2, 'arrow-down': ArrowDown, star: Star, clipboard: Clipboard,
 } satisfies Record<string, LucideIcon>;
 
 export type IconName = keyof typeof ICONS;

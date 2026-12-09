@@ -69,6 +69,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <Toaster
           position="bottom-center"
           offset={84}
+          // Phones use mobileOffset; keep toasts above the tab bar and the composer.
+          mobileOffset={{ bottom: 84, left: 16, right: 16 }}
           toastOptions={{
             actionButtonStyle: { height: 44, margin: '-10px -4px -10px 8px', padding: '0 14px', borderRadius: 999, background: 'var(--toast-action)', color: 'var(--toast-ink)', fontWeight: 600, fontSize: 15 },
             style: {

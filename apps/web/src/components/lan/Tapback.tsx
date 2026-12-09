@@ -16,7 +16,7 @@ const ROW_H = 48;
  * standard emoji sits above it and the actions list below. Fades and a short slide only.
  */
 export function Tapback({
-  msg, rect, mine, myReaction, onClose, onReact, onReply, onCopy, onEdit, onSave, onShare, onInfo, onOpen, onRetry, onDelete, quick = REACTIONS as unknown as string[], onMore, onSelect,
+  msg, rect, mine, myReaction, onClose, onReact, onReply, onCopy, onEdit, onSave, onShare, onStar, starred, onInfo, onOpen, onRetry, onDelete, quick = REACTIONS as unknown as string[], onMore, onSelect,
 }: {
   quick?: string[];
   onMore?: () => void;
@@ -34,6 +34,8 @@ export function Tapback({
   /** Received pictures and files: save another copy to Downloads or the gallery. */
   onSave?: () => void;
   onShare?: () => void;
+  onStar?: () => void;
+  starred?: boolean;
   onInfo: () => void;
   onOpen?: () => void;
   onRetry?: () => void;
@@ -52,6 +54,7 @@ export function Tapback({
     ...(onSave ? [{ icon: 'download' as IconName, label: 'Save to device', run: onSave }] : []),
     ...(onOpen ? [{ icon: 'open' as IconName, label: 'Open', run: onOpen }] : []),
     ...(onShare ? [{ icon: 'share' as IconName, label: 'Share', run: onShare }] : []),
+    ...(onStar ? [{ icon: 'star' as IconName, label: starred ? 'Unstar' : 'Star', run: onStar }] : []),
     ...(onRetry ? [{ icon: 'reload' as IconName, label: 'Send again', run: onRetry }] : []),
     { icon: 'information-circle', label: 'Info', run: onInfo },
     ...(onSelect ? [{ icon: 'checkmark-circle' as IconName, label: 'Select', run: onSelect }] : []),

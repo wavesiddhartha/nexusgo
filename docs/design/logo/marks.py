@@ -16,10 +16,12 @@ def circle_d(cx, cy, r):
 A = [('stroke', 'M10 22.5V9.5L22 22.5V9.5', 3.6)]
 # B: two equal circles overlapping, outlines: two phones in range, the lens between them
 B = [('stroke', circle_d(12, 16, 6.2), 3.0), ('stroke', circle_d(20, 16, 6.2), 3.0)]
-# C: solid disc with a single arc of negative space beside its centre: a signal leaving
-C = [('fill', circle_d(16, 16, 10.5)), ('hole', arc_d(14.2, 17.8, 7.6, -62, -18), 2.8)]
+# C: a white dot with two round-capped arcs concentric around it, opening to the upper right: a nearby signal.
+#    The dot sits lower-left of centre so the whole group is optically centred in the badge.
+P = (11.8, 20.2)
+C = [('fill', circle_d(P[0], P[1], 2.3))] + [('stroke', arc_d(P[0], P[1], r, -90, 0), 2.8) for r in (6.0, 10.0)]
 # D: a round lowercase n with one dot: the letter and a nearby point
 D = [('stroke', 'M10.6 23.4V14.6A5.4 5.4 0 0 1 21.4 14.6V23.4', 3.4), ('fill', circle_d(16, 5.0, 2.2))]
 
 MARKS = {'A': A, 'B': B, 'C': C, 'D': D}
-NAMES = {'A': 'One-stroke N', 'B': 'Two overlapping circles', 'C': 'Disc with a signal arc', 'D': 'Lowercase n with a dot'}
+NAMES = {'A': 'One-stroke N', 'B': 'Two overlapping circles', 'C': 'Dot with two signal arcs', 'D': 'Lowercase n with a dot'}

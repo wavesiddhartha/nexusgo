@@ -2,6 +2,9 @@
 <!-- Notification icon: the mark -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp" android:viewportWidth="32" android:viewportHeight="32">
-    <path android:pathData="M10 22.5V9.5L22 22.5V9.5" android:strokeColor="#FFFFFFFF" android:strokeWidth="3.6"
+    <path android:pathData="M11.800 14.200A6.0 6.0 0 0 1 17.800 20.200" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.8"
         android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/>
+    <path android:pathData="M11.800 10.200A10.0 10.0 0 0 1 21.800 20.200" android:strokeColor="#FFFFFFFF" android:strokeWidth="2.8"
+        android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/>
+    <path android:pathData="M9.5 20.2a2.3 2.3 0 1 0 4.6 0a2.3 2.3 0 1 0 -4.6 0z" android:fillColor="#FFFFFFFF" android:fillType="evenOdd"/>
 </vector>

@@ -70,7 +70,7 @@ def glyph_mask(shapes, px):
     for sh in shapes:
         if sh[0] == 'stroke': out = ImageChops.lighter(out, stroke_mask(sh[1], sh[2], px))
         elif sh[0] == 'fill': out = ImageChops.lighter(out, fill_mask(sh[1], px))
-        elif sh[0] == 'hole': holes.append(stroke_mask(sh[1], sh[2], px))
+        elif sh[0] == 'hole': holes.append(stroke_mask(sh[1], sh[2], px) if len(sh) > 2 else fill_mask(sh[1], px))
     for h in holes: out = ImageChops.subtract(out, h)
     return out
 

@@ -928,6 +928,168 @@ public final class NexusEngine {
         ev.put("seen", true);
         record(ev);
         emit(ev);
+        if (LinkPreview.firstUrl(text) != null) {
+            final String sentId = id;
+            previewer.execute(() -> previewLater(peerId, sentId, text));
+        }
+    }
+
+    // ── Offline link previews ────────────────────────────────────────────────────────────────
+    // The message goes out at once; the card follows when this phone has fetched it (it may have internet
+    // while the other phone doesn't). One fetch at a time, short timeouts, small caps; any failure = no card.
+
+    private static final ExecutorService previewer = Executors.newSingleThreadExecutor();
+
+    private static void previewLater(String peerId, String id, String text) {
+        try {
+            String url = LinkPreview.firstUrl(text);
+            if (url == null) return;
+            String[] finalUrl = { url };
+            byte[] html = fetch(url, LinkPreview.MAX_HTML, true, finalUrl);
+            if (html == null && url.startsWith("http://")) html = fetch("https://" + url.substring(7), LinkPreview.MAX_HTML, true, finalUrl);
+            if (html == null) return;
+            LinkPreview.Page page = LinkPreview.parse(new String(html, StandardCharsets.UTF_8), finalUrl[0]);
+            JSONObject preview = new JSONObject();
+            preview.put("url", url);
+            preview.put("title", page.title);
+            preview.put("desc", page.desc);
+            preview.put("site", page.site);
+            if (!page.image.isEmpty()) {
+                byte[] image = fetch(page.image, LinkPreview.MAX_IMAGE, false, new String[1]);
+                String thumb = image == null ? null : previewThumb(image);
+                if (thumb != null) preview.put("thumb", thumb);
+            }
+            JSONObject clean = LinkPreview.clean(preview, text);
+            if (clean == null) return;
+            synchronized (history) {
+                for (JSONObject entry : history) {
+                    if (id.equals(entry.optString("id")) && entry.optBoolean("mine")) entry.put("preview", clean);
+                }
+            }
+            saveHistory();
+            boolean rewritten = false;
+            synchronized (outbox) {
+                for (JSONObject item : outbox) {
+                    JSONObject payload = item.optJSONObject("payload");
+                    if (id.equals(item.optString("id")) && payload != null && "chat".equals(payload.optString("type"))) {
+                        payload.put("preview", clean);
+                        rewritten = true;
+                    }
+                }
+            }
+            JSObject ev = new JSObject();
+            ev.put("type", "preview");
+            ev.put("peerId", peerId);
+            ev.put("id", id);
+            ev.put("preview", JSObject.fromJSONObject(clean));
+            emit(ev);
+            if (rewritten) { saveOutbox(); return; }
+            Peer peer = peers.get(peerId);
+            if (peer == null) return;
+            JSONObject frame = new JSONObject();
+            frame.put("type", "preview");
+            frame.put("id", id);
+            frame.put("from", myId);
+            frame.put("preview", clean);
+            deliver(peer, frame, true);
+        } catch (Exception e) {
+            Log.i(TAG, "preview " + e.getMessage());
+        }
+    }
+
+    /** GET with short timeouts, up to 4 redirects, and a hard byte cap. Null on any problem. */
+    private static byte[] fetch(String url, int cap, boolean html, String[] finalUrl) {
+        String at = url;
+        for (int hop = 0; hop < 5; hop++) {
+            java.net.HttpURLConnection conn = null;
+            try {
+                conn = (java.net.HttpURLConnection) new java.net.URL(at).openConnection();
+                conn.setInstanceFollowRedirects(false);
+                conn.setConnectTimeout(4000);
+                conn.setReadTimeout(4000);
+                conn.setRequestProperty("User-Agent", "Mozilla/5.0 (Linux; Android) NexusGo link preview");
+                conn.setRequestProperty("Accept", html ? "text/html,application/xhtml+xml" : "image/*");
+                int code = conn.getResponseCode();
+                if (code >= 300 && code < 400) {
+                    String next = conn.getHeaderField("Location");
+                    if (next == null) return null;
+                    at = LinkPreview.resolve(at, next);
+                    if (at.isEmpty()) return null;
+                    continue;
+                }
+                if (code != 200) return null;
+                String type = conn.getContentType() == null ? "" : conn.getContentType().toLowerCase(java.util.Locale.ROOT);
+                if (html ? !type.contains("html") : !type.startsWith("image/")) return null;
+                if (conn.getContentLengthLong() > cap && !html) return null;
+                finalUrl[0] = at;
+                try (InputStream in = conn.getInputStream(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = in.read(buf)) >= 0) {
+                        int room = cap - out.size();
+                        if (room <= 0) { if (html) break; return null; } // a page's head is at the top; an image must be whole
+                        out.write(buf, 0, Math.min(n, room));
+                    }
+                    return out.toByteArray();
+                }
+            } catch (Exception e) {
+                return null;
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }
+        return null;
+    }
+
+    /** A small JPEG (max 320 px) as base64, under the receiver's cap, or null. */
+    private static String previewThumb(byte[] image) {
+        try {
+            BitmapFactory.Options bounds = new BitmapFactory.Options();
+            bounds.inJustDecodeBounds = true;
+            BitmapFactory.decodeByteArray(image, 0, image.length, bounds);
+            if (bounds.outWidth <= 0 || bounds.outHeight <= 0) return null;
+            int sample = 1;
+            while (bounds.outWidth / sample > 640 || bounds.outHeight / sample > 640) sample *= 2;
+            BitmapFactory.Options opts = new BitmapFactory.Options();
+            opts.inSampleSize = sample;
+            Bitmap src = BitmapFactory.decodeByteArray(image, 0, image.length, opts);
+            if (src == null) return null;
+            int w = src.getWidth(), h = src.getHeight();
+            float scale = Math.min(1f, 320f / Math.max(w, h));
+            Bitmap scaled = scale < 1f ? Bitmap.createScaledBitmap(src, Math.max(1, Math.round(w * scale)), Math.max(1, Math.round(h * scale)), true) : src;
+            String out = null;
+            for (int quality : new int[] { 70, 50, 35 }) {
+                ByteArrayOutputStream bos = new ByteArrayOutputStream();
+                scaled.compress(Bitmap.CompressFormat.JPEG, quality, bos);
+                String b64 = java.util.Base64.getEncoder().encodeToString(bos.toByteArray());
+                if (b64.length() <= LinkPreview.MAX_THUMB_B64) { out = b64; break; }
+            }
+            if (scaled != src) scaled.recycle();
+            src.recycle();
+            return out;
+        } catch (Throwable e) {
+            return null; // includes OutOfMemoryError on a hostile image
+        }
+    }
+
+    private static void onPreview(Peer peer, JSONObject msg) {
+        String id = msg.optString("id");
+        JSONObject clean = null;
+        synchronized (history) {
+            for (JSONObject entry : history) {
+                if (!id.equals(entry.optString("id")) || entry.optBoolean("mine") || !peer.id.equals(entry.optString("peerId"))) continue;
+                clean = LinkPreview.clean(msg.optJSONObject("preview"), entry.optString("text"));
+                if (clean != null) { try { entry.put("preview", clean); } catch (Exception ignored) {} }
+            }
+        }
+        if (clean == null) return;
+        saveHistory();
+        JSObject ev = new JSObject();
+        ev.put("type", "preview");
+        ev.put("peerId", peer.id);
+        ev.put("id", id);
+        try { ev.put("preview", JSObject.fromJSONObject(clean)); } catch (Exception e) { return; }
+        emit(ev);
     }
 
     static void fileBegin(String peerId, String id, String name, String mime, long size, long ms) throws Exception {
@@ -1461,6 +1623,10 @@ public final class NexusEngine {
             }
             if ("nudge".equals(type)) {
                 onNudge(peer, msg);
+                return;
+            }
+            if ("preview".equals(type)) {
+                onPreview(peer, msg);
                 return;
             }
             if ("nudge-ack".equals(type)) {
@@ -2863,6 +3029,8 @@ public final class NexusEngine {
         ev.put("name", mine ? myName : msg.optString("name"));
         JSONObject quote = cleanReply(msg.optJSONObject("reply"));
         if (quote != null) ev.put("reply", JSObject.fromJSONObject(quote));
+        JSONObject preview = LinkPreview.clean(msg.optJSONObject("preview"), msg.optString("text"));
+        if (preview != null) ev.put("preview", JSObject.fromJSONObject(preview));
         return ev;
     }
 

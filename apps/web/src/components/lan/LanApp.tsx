@@ -1,5 +1,6 @@
 'use client';
 
+import { previewToShow, type LinkPreviewData } from '@/lan/preview';
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useLan, UNDO_MS, type LanMessage, type LanPeer, type LanReply, type LanSettings, type LanShare, type LanStorage, type LanTransfer, type TraceMode } from '@/lan/useLan';
@@ -1594,6 +1595,7 @@ const MessageRow = memo(function MessageRow({ msg, day, joinsPrev, joinsNext, st
                   ? <VoiceNote file={msg.file} mine={msg.mine} />
                   : <FileBody file={msg.file} mine={msg.mine} solid={solid} onOpen={() => (msg.file && msg.file.mime.startsWith('image/') && imageSrc(msg.file) ? setViewer(msg) : onOpenFile(msg.id))} />)
                 : <span className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]"><LinkText text={msg.text || ''} mine={msg.mine} /></span>}
+              {!msg.file && previewToShow(msg) && <LinkCard preview={previewToShow(msg)!} solid={solid} />}
             </button>
             
             {reactions.length > 0 && (
@@ -2073,6 +2075,26 @@ function LinkText({ text, mine }: { text: string; mine: boolean }) {
         );
       })}
     </>
+  );
+}
+
+/** Link card under a text bubble. Everything in it came with the message, so it shows with no internet. */
+function LinkCard({ preview, solid }: { preview: LinkPreviewData; solid: boolean }) {
+  return (
+    <span role="link" tabIndex={0} aria-label={`Open ${preview.title || preview.site}`}
+      onClick={event => { event.stopPropagation(); window.open(preview.url, '_blank', 'noopener'); }}
+      className="mt-2 block max-w-[260px] overflow-hidden rounded-[12px]"
+      style={{ background: solid ? 'rgba(255,255,255,0.12)' : 'var(--surface)' }}>
+      {preview.thumb && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img src={`data:image/jpeg;base64,${preview.thumb}`} alt="" className="block h-[136px] w-full object-cover" draggable={false} />
+      )}
+      <span className="block px-3 py-2">
+        <span className="nx-micro block truncate" style={{ opacity: 0.7 }}>{preview.site}</span>
+        {preview.title && <span className="line-clamp-2 text-[15px] font-medium leading-snug">{preview.title}</span>}
+        {preview.desc && <span className="mt-0.5 line-clamp-2 text-[13px] leading-snug" style={{ opacity: 0.7 }}>{preview.desc}</span>}
+      </span>
+    </span>
   );
 }
 

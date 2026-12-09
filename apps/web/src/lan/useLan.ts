@@ -1,5 +1,6 @@
 'use client';
 
+import { readPreview, type LinkPreviewData } from './preview';
 import type { DataSavedState } from './datasaved';
 import { addRoomMessage, emptyRooms, readRooms, type RoomMessage, type RoomsState } from './rooms';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -59,6 +60,7 @@ export interface LanEvent {
   /** Smart sync: the other phone already had these bytes, so nothing was transferred. */
   skipped?: boolean;
   sha?: string;
+  preview?: unknown;
 }
 
 export interface LanFile {
@@ -87,6 +89,8 @@ export interface LanMessage {
   edited?: boolean;
   editedAt?: number;
   readAt?: number;
+  /** Link card fetched by the sender. */
+  preview?: LinkPreviewData;
 }
 export interface LanTransfer {
   id: string; peerId: string; name: string; sent: number; size: number; t0: number; mine: boolean;
@@ -382,6 +386,7 @@ export function useLan() {
         edited: ev.edited ? true : undefined,
         editedAt: ev.editedAt,
         readAt: ev.readAt,
+        preview: ev.type === 'chat' ? readPreview(ev.preview) : undefined,
         file: ev.type === 'file' && !ev.deleted ? {
           name: ev.name || 'file',
           mime: ev.mime || 'application/octet-stream',
@@ -404,6 +409,15 @@ export function useLan() {
         });
       }
       listeners.current.forEach(fn => fn(ev));
+      return;
+    }
+    if (ev.type === 'preview' && ev.peerId && ev.id) {
+      const preview = readPreview(ev.preview);
+      if (!preview) return;
+      setMessages(prev => ({
+        ...prev,
+        [ev.peerId!]: (prev[ev.peerId!] || []).map(item => item.id === ev.id ? { ...item, preview } : item),
+      }));
       return;
     }
     if (ev.type === 'edit' && ev.peerId && ev.id) {

@@ -273,7 +273,9 @@ export function VoiceNote({ file, mine }: { file: LanFile; mine: boolean }) {
   const [speed, setSpeed] = useState<(typeof SPEEDS)[number]>(1);
   const src = file.href || (file.data ? `data:${file.mime};base64,${file.data}` : '');
   const levels = useWaveform(src, `${file.name}${file.size || 0}${file.ms || 0}`, 30);
-  const total = file.ms || 0;
+  const [measured, setMeasured] = useState(0);
+  // Clips sent as plain audio files carry no length; use the audio's own once its metadata loads.
+  const total = file.ms || measured;
   const ink = mine ? 'var(--mine-ink)' : 'var(--ink)';
   const dim = mine ? 'var(--mine-dim)' : 'var(--theirs-dim)';
   const scrub = useScrub(fraction => {
@@ -293,6 +295,7 @@ export function VoiceNote({ file, mine }: { file: LanFile; mine: boolean }) {
     <span className="flex w-[232px] items-center gap-2.5 py-0.5" onClick={event => event.stopPropagation()}>
       {src && <audio ref={audio} src={src} preload="metadata"
         onEnded={() => { setPlaying(false); setPos(0); }}
+        onLoadedMetadata={event => { const d = event.currentTarget.duration; if (Number.isFinite(d) && d > 0) setMeasured(Math.round(d * 1000)); }}
         onTimeUpdate={event => { const node = event.currentTarget; const length = Number.isFinite(node.duration) && node.duration ? node.duration : total / 1000; if (length) setPos(node.currentTime / length); }} />}
       <span role="button" tabIndex={0} aria-label={playing ? 'Pause voice note' : 'Play voice note'} onClick={toggle}
         className="nexus-press nx-hit flex h-9 w-9 shrink-0 items-center justify-center rounded-full"

@@ -364,3 +364,6 @@ button:not(:disabled):not([class*="active:"]):not(.nx-btn):active, [role="button
 /* Sheets slide on the compositor; telling the browser early keeps the first frame from hitching. */
 .astryx-bottom-sheet { will-change: transform; backface-visibility: hidden; }
 img { -webkit-user-drag: none; }
+/* Message status (Sent, Delivered, Seen): a quick crossfade on every change. Opacity only, so it stays on the compositor. */
+@keyframes nx-status-in { from { opacity: 0; } to { opacity: 1; } }
+.nx-status { animation: nx-status-in 180ms ease-out; }

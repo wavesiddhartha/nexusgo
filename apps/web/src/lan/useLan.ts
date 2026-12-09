@@ -46,6 +46,7 @@ export interface LanEvent {
   /** Text edited after sending; shown as a small "Edited" label next to the time. */
   edited?: boolean;
   editedAt?: number;
+  readAt?: number;
 }
 
 export interface LanFile {
@@ -73,6 +74,7 @@ export interface LanMessage {
   /** Text edited after sending; shown as a small "Edited" label next to the time. */
   edited?: boolean;
   editedAt?: number;
+  readAt?: number;
 }
 export interface LanTransfer {
   id: string; peerId: string; name: string; sent: number; size: number; t0: number; mine: boolean;
@@ -292,6 +294,7 @@ export function useLan() {
         deleted: ev.deleted ? true : undefined,
         edited: ev.edited ? true : undefined,
         editedAt: ev.editedAt,
+        readAt: ev.readAt,
         file: ev.type === 'file' && !ev.deleted ? {
           name: ev.name || 'file',
           mime: ev.mime || 'application/octet-stream',
@@ -342,7 +345,7 @@ export function useLan() {
         return {
           ...prev,
           [ev.peerId!]: list.map(item => item.id === ev.id && item.mine
-            ? { ...item, receipt: betterReceipt(item.receipt, state) }
+            ? { ...item, receipt: betterReceipt(item.receipt, state), readAt: state === 'read' ? item.readAt || ev.readAt || Date.now() : item.readAt }
             : item),
         };
       });

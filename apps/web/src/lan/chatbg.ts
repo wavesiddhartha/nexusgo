@@ -75,10 +75,11 @@ function art(id: BgId): Art {
   const { base, ink } = LOOK;
   switch (id) {
     case 'doodle':
-      return { color: base, size: '240px 240px', image: uri(svg(240, 240, strokes(ink,
+      // The default: fainter and thinner than the other patterns, so a chat still reads as clean white space.
+      return { color: base, size: '240px 240px', image: uri(svg(240, 240, strokes('rgba(13,13,13,0.045)',
         place('star', 38, 40, 0.8, -12) + place('music', 122, 30, 0.8, 8) + place('wifi', 204, 52, 0.8, 0) +
         place('heart', 30, 126, 0.75, 14) + place('vinyl', 104, 114, 0.9, 0) + place('chat', 184, 132, 0.8, -8) +
-        place('spark', 58, 204, 0.7, 0) + place('note', 150, 204, 0.8, 10) + place('bolt', 214, 206, 0.6, 12)))) };
+        place('spark', 58, 204, 0.7, 0) + place('note', 150, 204, 0.8, 10) + place('bolt', 214, 206, 0.6, 12), 1.1))) };
     case 'notes':
       return { color: base, size: '224px 224px', image: uri(svg(224, 224, strokes(ink,
         place('music', 40, 36, 0.85, -10) + place('note', 130, 28, 0.8, 12) + place('note', 190, 96, 0.7, -14) +

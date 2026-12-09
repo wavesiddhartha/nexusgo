@@ -218,7 +218,7 @@ function LanAppInner() {
             waiting={lan.waiting.filter(item => item.peerId === openPeer.id)}
             now={now}
             onBack={() => setOpenId(null)}
-            onSend={(text, reply) => { playSentSound(); void lan.sendChat(openPeer.id, text, reply).catch(err => toast.error(err instanceof Error ? err.message : 'Send failed')); }}
+            onSend={(text, reply) => { playSentSound(); void lan.sendChat(openPeer.id, text, reply).catch(() => undefined); }} // the bubble itself turns into a red Not delivered
             onTyping={on => void lan.sendTyping(openPeer.id, on).catch(() => undefined)}
             onFile={(file, ms) => { void lan.sendFile(openPeer.id, file, ms).catch(err => toast.error(err instanceof Error ? err.message : 'Send failed')); }}
             onCancel={id => lan.cancelTransfer(id)}
@@ -490,9 +490,11 @@ const ChatRow = memo(function ChatRow({ peer, last, unread, online, typingNow, h
                   <span className="flex min-w-0 items-center gap-1 text-[14px]" style={{ color: typingNow ? 'var(--ink)' : 'var(--ink-soft)' }}>
                     {typingNow ? <span style={{ color: 'var(--online)' }}>Typing…</span> : hit ? <span className="truncate"><Highlight text={hit.text || hit.file?.name || ''} query={query} /></span> : (
                       <>
-                        {last?.mine && !last.deleted && <Ticks state={last.receipt || 'sent'} compact />}
+                        {last?.mine && !last.deleted && listStatus(last) && (
+                          <span className="shrink-0" style={{ color: 'var(--danger)' }}>{listStatus(last)} ·</span>
+                        )}
                         {line.icon && <Icon name={PREVIEW_ICON[line.icon]} size={16} style={{ flexShrink: 0 }} />}
-                        <span className={`truncate ${last?.deleted ? 'italic' : ''}`}>{last ? (last.mine && !last.deleted && !last.file ? `You: ${line.text}` : line.text) : previewOf(last, online, peer)}</span>
+                        <span className={`truncate ${last?.deleted ? 'italic' : ''}`}>{last ? (last.mine && !last.deleted && !last.file && !listStatus(last) ? `You: ${line.text}` : line.text) : previewOf(last, online, peer)}</span>
                       </>
                     )}
                   </span>
@@ -692,6 +694,14 @@ function ChatView({
   const online = isOnline(peer);
   const q = query.trim().toLowerCase();
   const shown = useMemo(() => q ? messages.filter(msg => (msg.text || msg.file?.name || '').toLowerCase().includes(q)) : messages, [messages, q]);
+  const statusId = useMemo(() => {
+    for (let i = messages.length - 1; i >= 0; i -= 1) {
+      const msg = messages[i];
+      if (msg.kind === 'system') continue;
+      return msg.mine && !msg.deleted ? msg.id : null;
+    }
+    return null;
+  }, [messages]);
   // Long chats render the newest messages first; older ones load as you scroll up (keeps typing and scrolling light).
   const [limit, setLimit] = useState(WINDOW);
   const offset = q ? 0 : Math.max(0, shown.length - limit);
@@ -884,6 +894,7 @@ function ChatView({
           </div>
         )}
         {visible.map((msg, index) => {
+          // iMessage-style: only my latest message, while it is the newest in the chat, carries a status line; a failed one always does.
           const previous = shown[offset + index - 1];
           const following = shown[offset + index + 1];
           const day = !previous || new Date(previous.ts).toDateString() !== new Date(msg.ts).toDateString();
@@ -907,7 +918,7 @@ function ChatView({
           const radius = msg.mine
             ? `${R}px ${joinsPrev ? r : R}px ${joinsNext ? r : R}px ${R}px`
             : `${joinsPrev ? r : R}px ${R}px ${R}px ${joinsNext ? r : R}px`;
-          const showMeta = tail || msg.receipt === 'failed' || msg.receipt === 'queued' || !!msg.edited;
+          const showMeta = tail || !!msg.edited;
           const reactions = msg.reactions?.length && !msg.deleted ? groupReactionList(msg.reactions) : [];
           const isSel = !!selected?.includes(msg.id);
           return (
@@ -975,6 +986,7 @@ function ChatView({
                   )}
                 </div>
                 {showMeta && <Meta msg={msg} lifted={reactions.length > 0} />}
+                {(msg.id === statusId || (msg.mine && msg.receipt === 'failed')) && <Status msg={msg} onRetry={msg.text ? () => onRetry(msg.id) : undefined} />}
               </div>
             </div>
           );
@@ -1160,7 +1172,6 @@ function Meta({ msg, lifted }: { msg: LanMessage; lifted?: boolean }) {
     <span className={`nx-micro inline-flex items-center gap-1 px-0.5 leading-none tabular-nums ${lifted ? 'mt-4' : 'mt-1.5'}`} style={{ color: 'var(--ink-faint)' }}>
       {msg.edited && <span>Edited ·</span>}
       {clock(msg.ts)}
-      {msg.mine && <Ticks state={msg.receipt || 'sent'} />}
     </span>
   );
 }
@@ -1647,7 +1658,7 @@ function AlertSheet({ call, peer, onDismiss, onReply }: { call: { peerId: string
 
 /** Details for one message, opened from the tapback menu. */
 function MessageInfo({ msg, peerName }: { msg: LanMessage; peerName: string }) {
-  const status = msg.receipt === 'read' ? 'Read' : msg.receipt === 'delivered' ? 'Delivered' : msg.receipt === 'sent' ? 'Sent' : msg.receipt === 'queued' ? 'Waiting to send' : msg.receipt === 'failed' ? 'Not sent' : 'Sent';
+  const status = msg.receipt === 'read' ? (msg.readAt ? `Seen ${clock(msg.readAt)}` : 'Seen') : msg.receipt === 'delivered' ? 'Delivered' : msg.receipt === 'queued' ? 'Sending…' : msg.receipt === 'failed' ? 'Not delivered' : 'Sent';
   const rows: [string, string][] = [
     [msg.mine ? 'Sent' : 'Received', new Date(msg.ts).toLocaleString([], { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit' })],
     ...(msg.mine ? [['Status', status] as [string, string]] : [['From', peerName] as [string, string]]),
@@ -1769,16 +1780,36 @@ function FileBody({ file, mine, solid, onOpen }: { file: NonNullable<LanMessage[
   );
 }
 
-/** WhatsApp-style ticks: clock while sending, one tick sent, two delivered, two in black once read. */
-function Ticks({ state, compact, light }: { state: NonNullable<LanMessage['receipt']>; compact?: boolean; light?: boolean }) {
-  if (state === 'failed') return <span className="inline-flex items-center gap-1" style={{ color: 'var(--danger)', fontWeight: 500 }}><Icon name="alert-circle" size={16} weight={2} />{compact ? '' : 'Not sent · tap to retry'}</span>;
-  if (state === 'queued') return <span aria-label="Waiting" className="inline-flex" style={{ color: light ? 'var(--mine-ink)' : 'var(--faint)' }}><Icon name="time" size={16} weight={2} /></span>;
-  const color = state === 'read' ? (light ? 'var(--mine-read)' : 'var(--read)') : light ? 'var(--mine-soft)' : 'var(--faint)';
-  return (
-    <span aria-label={state === 'sent' ? 'Sent' : state === 'delivered' ? 'Delivered' : 'Read'} title={state} className="inline-flex shrink-0" style={{ color }}>
-      <Icon name={state === 'sent' ? 'checkmark' : 'checkmark-done'} size={16} weight={2.2} />
-    </span>
-  );
+/** Status under my latest message, like iMessage: Sending…, Sent, Delivered, Seen 11:15 AM, or a red Not delivered that retries. */
+function statusText(msg: LanMessage) {
+  switch (msg.receipt) {
+    case 'queued': return 'Sending…';
+    case 'failed': return 'Not delivered';
+    case 'delivered': return 'Delivered';
+    case 'read': return msg.readAt ? `Seen ${clock(msg.readAt)}` : 'Seen';
+    default: return 'Sent';
+  }
+}
+
+/** The short word before the chat-list preview when the last message is mine. */
+function listStatus(msg: LanMessage) {
+  if (msg.receipt === 'failed') return 'Not delivered';
+  return '';
+}
+
+function Status({ msg, onRetry }: { msg: LanMessage; onRetry?: () => void }) {
+  const text = statusText(msg);
+  if (msg.receipt === 'failed') {
+    return (
+      <button type="button" onClick={onRetry} disabled={!onRetry} aria-live="polite"
+        aria-label={onRetry ? 'Not delivered. Tap to retry' : 'Not delivered'}
+        className="nx-hit-y nx-status mt-1 px-0.5 text-[12px] leading-none" style={{ color: 'var(--danger)' }}>
+        {text}
+      </button>
+    );
+  }
+  // Keyed on the text, so each change fades in instead of snapping.
+  return <span key={text} aria-live="polite" className="nx-status mt-1 px-0.5 text-[12px] leading-none tabular-nums" style={{ color: 'var(--ink-faint)' }}>{text}</span>;
 }
 
 /* ── Helpers ────────────────────────────────────────────────────────────── */

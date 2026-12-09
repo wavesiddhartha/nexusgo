@@ -1194,13 +1194,15 @@ public final class NexusEngine {
                 JSONArray many = msg.optJSONArray("ids");
                 if (many != null) for (int i = 0; i < many.length(); i++) got.add(many.optString(i));
                 else got.add(msg.optString("id"));
-                updateReceipts(peer.id, got, state);
+                long readAt = System.currentTimeMillis();
+                updateReceipts(peer.id, got, state, readAt);
                 for (String id : got) {
                     JSObject ev = new JSObject();
                     ev.put("type", "receipt");
                     ev.put("peerId", peer.id);
                     ev.put("id", id);
                     ev.put("state", state);
+                    if ("read".equals(state)) ev.put("readAt", readAt);
                     emit(ev);
                 }
                 return;
@@ -2152,12 +2154,16 @@ public final class NexusEngine {
         }
     }
 
-    private static void updateReceipts(String peerId, List<String> ids, String state) {
+    /** Applies a delivered or read receipt; the first read also stamps readAt, shown as "Seen 11:15 AM". */
+    private static void updateReceipts(String peerId, List<String> ids, String state, long readAt) {
         synchronized (history) {
             for (JSONObject ev : history) {
                 if (!ev.optBoolean("mine") || !peerId.equals(ev.optString("peerId")) || !ids.contains(ev.optString("id"))) continue;
                 if (rank(state) >= rank(ev.optString("receipt", ""))) {
-                    try { ev.put("receipt", state); } catch (Exception ignored) {}
+                    try {
+                        ev.put("receipt", state);
+                        if ("read".equals(state) && !ev.has("readAt")) ev.put("readAt", readAt);
+                    } catch (Exception ignored) {}
                 }
             }
         }

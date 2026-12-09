@@ -114,3 +114,16 @@ test('files filter: sent/received and search', () => {
   assert.equal(m.matchesFilter({ mine: false, domain: 'youtube.com' }, 'all', 'tube'), true);
   assert.equal(m.matchesFilter({ mine: false, name: 'a' }, 'all', 'zzz'), false);
 });
+
+test('search: every chat, text and file names, grouped and newest first', () => {
+  const byPeer = {
+    P: [base({ id: 'p1', ts: 1, text: 'see https://example.com/menu' }), base({ id: 'p2', ts: 5, text: 'Menu tonight?' }), base({ id: 'p3', ts: 6, text: 'gone menu', deleted: true })],
+    Q: [base({ id: 'q1', ts: 9, kind: 'file', text: undefined, file: { name: 'menu.pdf', mime: 'application/pdf' } }), base({ id: 'q2', ts: 2, text: 'nothing' })],
+    R: [base({ id: 'r1', ts: 3, text: 'unrelated' })],
+  };
+  const groups = m.searchAll(byPeer, 'MENU', 1);
+  assert.deepEqual(groups.map(g => g.peerId), ['Q', 'P']);
+  assert.deepEqual(groups[1].hits.map(h => h.id), ['p2']);
+  assert.equal(groups[1].total, 2);
+  assert.deepEqual(m.searchAll(byPeer, 'm'), [], 'one letter is too broad');
+});

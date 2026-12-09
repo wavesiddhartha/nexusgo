@@ -149,3 +149,28 @@ export function matchesFilter(item: { mine: boolean; name?: string; text?: strin
   if (!q) return true;
   return [item.name, item.text, item.domain].some(value => (value || '').toLowerCase().includes(q));
 }
+
+export interface SearchGroup<T> { peerId: string; hits: T[]; total: number }
+/**
+ * One search over every chat: message text (links included) and file names, newest first, grouped by
+ * chat. Groups with the newest hit come first; each keeps at most `per` hits but reports the total.
+ */
+export function searchAll<T extends MessageLike>(byPeer: Record<string, T[] | undefined>, query: string, per = 4): SearchGroup<T>[] {
+  const q = query.trim().toLowerCase();
+  if (q.length < 2) return [];
+  const groups: SearchGroup<T>[] = [];
+  for (const peerId of Object.keys(byPeer)) {
+    const list = byPeer[peerId] || [];
+    const hits: T[] = [];
+    let total = 0;
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      const msg = list[i];
+      if (msg.kind === 'system' || msg.deleted) continue;
+      if (!`${msg.text || ''} ${msg.file?.name || ''}`.toLowerCase().includes(q)) continue;
+      total += 1;
+      if (hits.length < per) hits.push(msg);
+    }
+    if (total) groups.push({ peerId, hits, total });
+  }
+  return groups.sort((a, b) => b.hits[0].ts - a.hits[0].ts);
+}

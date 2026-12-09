@@ -7,7 +7,7 @@ import { VinylLogo } from '@/components/lan/Logo';
 import { Tapback, REACTIONS } from '@/components/lan/Tapback';
 import { reactionKey, loadRecent, saveRecent } from '@/components/lan/reactions';
 import { IntroSheet } from '@/components/lan/IntroSheet';
-import { previewOf as previewLine, sortChats, groupReactions as groupReactionList, deleteOptions, extractLinks, fileKind, matchesFilter, pushRecent, quickReactions } from '@/lan/model';
+import { previewOf as previewLine, sortChats, groupReactions as groupReactionList, deleteOptions, extractLinks, fileKind, matchesFilter, pushRecent, quickReactions, searchAll } from '@/lan/model';
 const EmojiPicker = lazy(() => import('@/components/lan/EmojiPicker'));
 const LegalScreen = lazy(() => import('@/components/lan/LegalScreen'));
 import { VoiceNote, VoiceRecorder, formatVoice, type VoiceClip } from '@/components/lan/Voice';
@@ -403,11 +403,13 @@ function ChatList({
   const unreadTotal = peers.filter(peer => unreadOf(messages[peer.id]) > 0).length;
   const rows = useMemo(() => {
     const q = query.trim().toLowerCase();
+    // Two letters or more: chats match by name here, and messages show grouped below.
     const shown = peers
-      .filter(peer => !q || peer.name.toLowerCase().includes(q) || !!matchOf(messages[peer.id], q))
+      .filter(peer => !q || peer.name.toLowerCase().includes(q) || (q.length < 2 && !!matchOf(messages[peer.id], q)))
       .filter(peer => filter === 'all' || unreadOf(messages[peer.id]) > 0);
     return sortChats(shown, id => lastOf(messages[id])?.ts || peers.find(peer => peer.id === id)?.seen || 0, pins);
   }, [peers, messages, query, filter, pins]);
+  const found = useMemo(() => (filter === 'all' ? searchAll(messages, query).filter(group => peers.some(peer => peer.id === group.peerId)) : []), [messages, query, filter, peers]);
 
   return (
     <div className="flex-1 overflow-y-auto">
@@ -456,7 +458,7 @@ function ChatList({
             <p className="nx-serif text-[20px]">No one here yet</p>
             <p className="mt-3 max-w-[300px] text-[14px] leading-relaxed" style={{ color: 'var(--ink-soft)' }}>Open NexusGo on another phone on this Wi‑Fi. They appear here. No sign-up, no numbers.</p>
           </div>
-        ) : rows.length === 0 ? (
+        ) : rows.length === 0 && found.length === 0 ? (
           <div className="nexus-rise px-5 pt-12">
             <p className="text-[17px] font-semibold">{filter === 'unread' ? 'Nothing unread' : `No results for “${query.trim()}”`}</p>
             <p className="mt-2 text-[14px]" style={{ color: 'var(--ink-soft)' }}>{filter === 'unread' ? 'You are up to date.' : 'Try a name or another word.'}</p>
@@ -471,6 +473,33 @@ function ChatList({
               muted={muted.includes(peer.id)} pinned={pins.includes(peer.id)} onHold={onHold} onOpen={openChat} />
           );
         })}
+        {found.length > 0 && (
+          <div className="nexus-fade pb-2" aria-label="Messages">
+            <p className="nx-micro px-5 pb-1 pt-5" style={{ color: 'var(--ink-faint)' }}>Messages</p>
+            {found.map(group => {
+              const peer = peers.find(item => item.id === group.peerId)!;
+              return (
+                <div key={group.peerId} className="pt-2">
+                  <p className="flex items-center gap-2 px-5 pb-1 text-[14px] font-semibold">
+                    <span className="truncate">{peer.name}</span>
+                    {group.total > group.hits.length && <span className="font-normal" style={{ color: 'var(--ink-faint)' }}>{group.total}</span>}
+                  </p>
+                  {group.hits.map(hit => (
+                    <button key={hit.id} type="button" onClick={() => onOpen(peer.id, hit.id)}
+                      className="flex min-h-[48px] w-full items-center gap-3 px-5 py-1.5 text-left active:bg-[var(--fill)]">
+                      {hit.file && <Icon name={fileKind(hit.file) === 'media' ? 'image' : 'document'} size={16} style={{ color: 'var(--ink-faint)' }} />}
+                      <span className="min-w-0 flex-1 truncate text-[15px]" style={{ color: 'var(--ink-soft)' }}>
+                        {hit.mine && <span style={{ color: 'var(--ink-faint)' }}>You: </span>}
+                        <Highlight text={hit.file?.name && !hit.text ? hit.file.name : hit.text || ''} query={query.trim()} />
+                      </span>
+                      <span className="nx-micro shrink-0 tabular-nums" style={{ color: 'var(--ink-faint)' }}>{when(hit.ts, now)}</span>
+                    </button>
+                  ))}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );

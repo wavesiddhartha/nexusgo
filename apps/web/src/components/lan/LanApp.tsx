@@ -2,7 +2,7 @@
 
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { useLan, UNDO_MS, type LanMessage, type LanPeer, type LanReply, type LanSettings, type LanStorage, type LanTransfer } from '@/lan/useLan';
+import { useLan, UNDO_MS, type LanMessage, type LanPeer, type LanReply, type LanSettings, type LanShare, type LanStorage, type LanTransfer } from '@/lan/useLan';
 import { VinylLogo } from '@/components/lan/Logo';
 import { Tapback, REACTIONS } from '@/components/lan/Tapback';
 import { reactionKey, loadRecent, saveRecent } from '@/components/lan/reactions';
@@ -16,6 +16,7 @@ import { CoachMark, useTip } from '@/components/lan/Coach';
 import { Icon, type IconName } from '@/components/lan/Icon';
 import { useChatBg, BACKGROUNDS, type BgId } from '@/lan/chatbg';
 import { useStars } from '@/lan/starred';
+import { SendTo } from '@/components/lan/SendTo';
 import { ChatBg, ChatBgPicker } from '@/components/lan/ChatBg';
 import { AstryxRoot, Sheet, SheetAction, SheetGroup, warmSheets } from '@/components/lan/Sheet';
 import { CONTACT } from '@/legal/copy';
@@ -52,6 +53,8 @@ function LanAppInner() {
   const [openId, setOpenId] = useState<string | null>(null);
   // A message to scroll to once its chat opens (search results, starred list).
   const [jump, setJump] = useState<string | null>(null);
+  // Shared in from another app, or forwarded from a chat: who should get it.
+  const [sendTo, setSendTo] = useState<LanShare | null>(null);
   const openAt = useCallback((peerId: string, msgId?: string) => { setTab('chats'); setOpenId(peerId); setJump(msgId || null); }, []);
   const [legal, setLegal] = useState<LegalKind | null>(null);
   const [intro, setIntro] = useState(true);
@@ -126,9 +129,12 @@ function LanAppInner() {
 
   useEffect(() => { if (lan.me?.name) setSetupName(lan.me.name); }, [lan.me?.name]);
   useEffect(() => { void lanRef.current.watch(openId).catch(() => undefined); }, [openId]);
+  useEffect(() => { if (lan.started) void lanRef.current.pendingShare().then(share => { if (share) setSendTo(share); }); }, [lan.started]);
+  function closeSendTo() { setSendTo(null); void lan.clearShare(); }
 
   useEffect(() => {
     return lan.subscribe(event => {
+      if (event.type === 'share' && event.share) { setOpenId(null); setSendTo(event.share); return; }
       if (event.type === 'open' && event.peerId) {
         setTab('chats');
         setOpenId(event.peerId);
@@ -226,6 +232,7 @@ function LanAppInner() {
             onBack={() => setOpenId(null)}
             jumpId={jump}
             onReadClip={lan.readClip}
+            onForward={setSendTo}
             onJumped={() => setJump(null)}
             onSend={(text, reply) => { playSentSound(); void lan.sendChat(openPeer.id, text, reply).catch(() => undefined); }} // the bubble itself turns into a red Not delivered
             onTyping={on => void lan.sendTyping(openPeer.id, on).catch(() => undefined)}
@@ -320,6 +327,18 @@ function LanAppInner() {
         onDismiss={() => { if (calling) void lan.dismissAlert(calling.peerId).catch(() => undefined); setCalling(null); }}
         onReply={() => { if (!calling) return; void lan.dismissAlert(calling.peerId).catch(() => undefined); setLegal(null); setTab('chats'); setOpenId(calling.peerId); setCalling(null); }}
       />
+      <SendTo share={sendTo} peers={lan.peers} messages={lan.messages} transfers={lan.transfers} onClose={closeSendTo}
+        onSend={async peerIds => {
+          if (!sendTo) return [];
+          try {
+            const ids = await lan.sendToMany(peerIds, sendTo);
+            if (!sendTo.items.length) { toast(peerIds.length > 1 ? `Sent to ${peerIds.length} people` : 'Sent'); void lan.clearShare(); }
+            return ids;
+          } catch (err) {
+            toast.error(err instanceof Error ? err.message : 'Could not send');
+            return [];
+          }
+        }} />
       {intro && !legal && (
         <IntroSheet name={setupName} seed={lan.me?.id || 'nexus'} onName={setSetupName} onContinue={() => void acceptIntro()} />
       )}
@@ -659,7 +678,7 @@ function WifiPill({ ready, count }: { ready: boolean; count: number }) {
 /* ── Chat ───────────────────────────────────────────────────────────────── */
 
 function ChatView({
-  peer, messages, typing, transfers, waiting, now, onBack, onSend, onTyping, onFile, onCancel, onDelete, onRetry, onReact, onOpenFile, onEdit, onSaveFile, onShareFile, onPick, myId, onBlock, jumpId, onJumped, onReadClip,
+  peer, messages, typing, transfers, waiting, now, onBack, onSend, onTyping, onFile, onCancel, onDelete, onRetry, onReact, onOpenFile, onEdit, onSaveFile, onShareFile, onPick, myId, onBlock, jumpId, onJumped, onReadClip, onForward,
   onNudge, nudgeWait, peerAlerts, onPeerAlerts,
 }: {
   onEdit: (id: string, text: string) => void;
@@ -690,6 +709,7 @@ function ChatView({
   jumpId?: string | null;
   onJumped?: () => void;
   onReadClip?: (since?: number) => Promise<{ stamp?: number; text?: string }>;
+  onForward?: (share: LanShare) => void;
 }) {
   const [peerMenu, setPeerMenu] = useState<'menu' | 'confirm' | 'bg' | null>(null);
   const [attach, setAttach] = useState(false);
@@ -1162,6 +1182,11 @@ function ChatView({
           onShare={menu.msg.file && canOpenFile(menu.msg.file) ? () => { onShareFile(menu.msg.id); setMenu(null); } : undefined}
           onStar={!menu.msg.deleted ? () => { const on = !stars.has(menu.msg.id); stars.toggle(peer.id, menu.msg.id); setMenu(null); toast(on ? 'Starred' : 'Unstarred', { description: on ? 'Find it in Profile, Starred.' : undefined }); } : undefined}
           starred={stars.has(menu.msg.id)}
+          onForward={onForward && !menu.msg.deleted && (menu.msg.file ? !!menu.msg.file.uri && !menu.msg.file.mime.startsWith('audio/') : !!menu.msg.text) ? () => {
+            const m = menu.msg;
+            setMenu(null);
+            onForward(m.file ? { items: [{ name: m.file.name, size: m.file.size ?? -1, mime: m.file.mime }], uris: [m.file.uri!], at: Date.now() } : { text: m.text, items: [], at: Date.now() });
+          } : undefined}
           onRetry={menu.msg.receipt === 'failed' && menu.msg.text ? () => { onRetry(menu.msg.id); setMenu(null); } : undefined}
           onDelete={() => { const target = menu.msg; setMenu(null); setConfirmDelete([target]); }}
           quick={quickReactions(recent)}

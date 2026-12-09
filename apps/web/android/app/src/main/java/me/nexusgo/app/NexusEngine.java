@@ -1807,6 +1807,17 @@ public final class NexusEngine {
     }
 
     /** Starts sending a picked file. Returns at once; progress comes as events. */
+    /** Send to many: every item to every phone, phone by phone, as separate transfers. */
+    static <T> java.util.List<java.util.Map.Entry<String, T>> fanOut(java.util.List<String> peerIds, java.util.List<T> items) {
+        java.util.List<java.util.Map.Entry<String, T>> out = new java.util.ArrayList<>();
+        java.util.Set<String> seen = new java.util.LinkedHashSet<>(peerIds);
+        for (String peer : seen) {
+            if (peer == null || peer.isEmpty()) continue;
+            for (T item : items) out.add(new java.util.AbstractMap.SimpleImmutableEntry<>(peer, item));
+        }
+        return out;
+    }
+
     static JSObject sendUri(String peerId, Uri uri) {
         String name = "file";
         long size = -1;

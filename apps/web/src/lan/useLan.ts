@@ -12,8 +12,11 @@ export interface LanPeer {
   id: string; name: string; host: string; port: number; linked: boolean; online?: boolean;
   about?: string; avatar?: string; seen?: number; rev?: number;
 }
+export interface LanShare { text?: string; items: { name: string; size: number; mime: string }[]; at?: number; uris?: string[] }
+
 export interface LanEvent {
   type: string;
+  share?: LanShare;
   me?: LanMe;
   peers?: LanPeer[];
   messages?: LanEvent[];
@@ -131,6 +134,9 @@ type NativeLan = {
   block(opts: { peerId: string }): Promise<void>;
   localNetwork(): Promise<{ granted: boolean }>;
   clip(opts: { since?: number }): Promise<{ stamp?: number; text?: string }>;
+  pendingShare(): Promise<{ share?: LanShare }>;
+  sendShared(opts: { peerIds: string[]; uris?: string[] }): Promise<{ sent: { peerId: string; id: string; name: string; size: number; mime: string }[] }>;
+  clearShare(): Promise<void>;
   deleteMessage(opts: { peerId: string; id: string; everyone: boolean }): Promise<void>;
   clearChat(opts: { peerId: string }): Promise<void>;
   unblock(opts: { peerId: string }): Promise<void>;
@@ -708,6 +714,30 @@ export function useLan() {
     if (demoRef.current || !native.current || !nativeApi.current) return {};
     try { return await nativeApi.current.clip({ since }); } catch { return {}; }
   };
+  /** Something shared into NexusGo from another app, if it is still waiting. */
+  const pendingShare = async (): Promise<LanShare | null> => {
+    if (demoRef.current || !native.current || !nativeApi.current) return null;
+    try { return (await nativeApi.current.pendingShare()).share || null; } catch { return null; }
+  };
+  /**
+   * Sends one thing to several phones at once: text goes as a message to each, files (shared in, or
+   * forwarded by uri) start one transfer per phone so every phone gets its own progress.
+   */
+  const sendToMany = async (peerIds: string[], share: LanShare) => {
+    const ids: { peerId: string; id: string }[] = [];
+    if (share.text) for (const peerId of peerIds) await sendChat(peerId, share.text);
+    if (share.items.length && native.current && nativeApi.current) {
+      const { sent } = await nativeApi.current.sendShared({ peerIds, ...(share.uris ? { uris: share.uris } : {}) });
+      setTransfers(prev => {
+        const next = { ...prev };
+        for (const item of sent) next[item.id] = { id: item.id, peerId: item.peerId, name: item.name || 'file', sent: 0, size: item.size || 0, t0: Date.now(), mine: true };
+        return next;
+      });
+      ids.push(...sent.map(item => ({ peerId: item.peerId, id: item.id })));
+    }
+    return ids;
+  };
+  const clearShare = async () => { try { await nativeApi.current?.clearShare(); } catch { /* nothing waiting */ } };
   const requestNotifications = async () => {
     if (demoRef.current) return;
     const { Capacitor } = await import('@capacitor/core');
@@ -785,7 +815,7 @@ export function useLan() {
     me, peers: peers.filter(peer => !blockedIds.includes(peer.id)), blockedPeers: peers.filter(peer => blockedIds.includes(peer.id)), blockedIds, messages, ready, started, demo, transfers, typing, nativeFiles,
     waiting: [...waiting, ...Object.values(nativeWaiting)],
     rename, sendChat, pickFile, retryMessage, sendTyping, sendFile, cancelTransfer, sendReact, sendAbout, sendAvatar, sendReceipt, deleteMessage, undoDelete, openFile, editMessage, saveToDevice, clearChat, unblock, setMute, storage, clearCache, share,
-    requestNotifications, eraseLocal, subscribe, watch, block, localNetworkAllowed, readClip,
+    requestNotifications, eraseLocal, subscribe, watch, block, localNetworkAllowed, readClip, pendingShare, sendToMany, clearShare,
     settings, setSound, previewSound, setAlerts, setPeerAlerts, nudge, dismissAlert, isNative: () => native.current,
   };
 }

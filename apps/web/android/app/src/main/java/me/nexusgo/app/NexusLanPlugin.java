@@ -40,11 +40,111 @@ public class NexusLanPlugin extends Plugin {
         NexusPresenceService.ensure(getContext().getApplicationContext());
     }
 
+    // Android share sheet: what was shared into NexusGo, waiting for the user to pick who gets it.
+    private JSObject shared;
+    private final List<Uri> sharedUris = new ArrayList<>();
+
+    @Override
+    protected void handleOnNewIntent(Intent intent) {
+        super.handleOnNewIntent(intent);
+        takeShare(intent);
+    }
+
+    private void takeShare(Intent intent) {
+        if (intent == null) return;
+        String action = intent.getAction();
+        if (!Intent.ACTION_SEND.equals(action) && !Intent.ACTION_SEND_MULTIPLE.equals(action)) return;
+        intent.setAction("me.nexusgo.SHARE_TAKEN"); // handled once, even if the activity is recreated
+        List<Uri> uris = new ArrayList<>();
+        try {
+            if (Intent.ACTION_SEND.equals(action)) {
+                Uri one = intent.getParcelableExtra(Intent.EXTRA_STREAM);
+                if (one != null) uris.add(one);
+            } else {
+                ArrayList<Uri> many = intent.getParcelableArrayListExtra(Intent.EXTRA_STREAM);
+                if (many != null) uris.addAll(many);
+            }
+        } catch (Exception ignored) {}
+        CharSequence text = intent.getCharSequenceExtra(Intent.EXTRA_TEXT);
+        com.getcapacitor.JSArray items = new com.getcapacitor.JSArray();
+        for (Uri uri : uris) {
+            JSObject item = new JSObject();
+            item.put("name", "file");
+            item.put("size", -1);
+            try (android.database.Cursor c = getContext().getContentResolver().query(uri, null, null, null, null)) {
+                if (c != null && c.moveToFirst()) {
+                    int n = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                    int z = c.getColumnIndex(android.provider.OpenableColumns.SIZE);
+                    if (n >= 0 && !c.isNull(n)) item.put("name", c.getString(n));
+                    if (z >= 0 && !c.isNull(z)) item.put("size", c.getLong(z));
+                }
+            } catch (Exception ignored) {}
+            String mime = getContext().getContentResolver().getType(uri);
+            item.put("mime", mime == null ? "application/octet-stream" : mime);
+            items.put(item);
+        }
+        if (uris.isEmpty() && (text == null || text.toString().trim().isEmpty())) return;
+        sharedUris.clear();
+        sharedUris.addAll(uris);
+        JSObject share = new JSObject();
+        if (text != null && !text.toString().trim().isEmpty()) share.put("text", text.toString().trim());
+        share.put("items", items);
+        share.put("at", System.currentTimeMillis());
+        shared = share;
+        JSObject ev = new JSObject();
+        ev.put("type", "share");
+        ev.put("share", share);
+        post(ev);
+    }
+
+    /** What is waiting to be shared, if anything (the app may have started from the share sheet). */
+    @PluginMethod
+    public void pendingShare(PluginCall call) {
+        if (shared == null && getActivity() != null) takeShare(getActivity().getIntent());
+        JSObject out = new JSObject();
+        if (shared != null) out.put("share", shared);
+        call.resolve(out);
+    }
+
+    /** Sends every shared file to every chosen phone; each pair is its own transfer with its own progress. */
+    @PluginMethod
+    public void sendShared(PluginCall call) {
+        com.getcapacitor.JSArray peers = call.getArray("peerIds");
+        com.getcapacitor.JSArray given = call.getArray("uris"); // forwarding files already on this phone
+        com.getcapacitor.JSArray out = new com.getcapacitor.JSArray();
+        try {
+            List<Uri> uris = new ArrayList<>();
+            if (given != null && given.length() > 0) { for (int i = 0; i < given.length(); i++) uris.add(Uri.parse(given.getString(i))); }
+            else uris.addAll(sharedUris);
+            List<String> ids = new ArrayList<>();
+            for (int p = 0; p < peers.length(); p++) ids.add(peers.getString(p));
+            for (java.util.Map.Entry<String, Uri> job : NexusEngine.fanOut(ids, uris)) {
+                JSObject sent = NexusEngine.sendUri(job.getKey(), job.getValue());
+                sent.put("peerId", job.getKey());
+                out.put(sent);
+            }
+        } catch (Exception e) {
+            call.reject(e.getMessage());
+            return;
+        }
+        JSObject ret = new JSObject();
+        ret.put("sent", out);
+        call.resolve(ret);
+    }
+
+    @PluginMethod
+    public void clearShare(PluginCall call) {
+        shared = null;
+        sharedUris.clear();
+        call.resolve();
+    }
+
     @Override
     protected void handleOnResume() {
         NexusEngine.setForeground(true);
         Intent intent = getActivity() == null ? null : getActivity().getIntent();
         if (intent == null) return;
+        takeShare(intent);
         String peerId = intent.getStringExtra("nexus_peer");
         if (peerId == null || peerId.isEmpty()) return;
         intent.removeExtra("nexus_peer");

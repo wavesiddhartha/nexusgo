@@ -2861,7 +2861,10 @@ public final class NexusEngine {
 
     private static void closeIncoming(Incoming file, boolean delete) {
         try { if (file.out != null) file.out.close(); } catch (Exception ignored) {}
-        if (delete && file.file != null) file.file.delete();
+        if (delete && file.file != null) {
+            file.file.delete();
+            new File(file.file.getPath() + ".meta").delete(); // the resume note goes with the partial
+        }
     }
 
     private static void holdWake(boolean on) {

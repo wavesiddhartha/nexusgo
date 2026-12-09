@@ -187,8 +187,10 @@ function LanAppInner() {
   }, [intro, lan.started]);
 
   /** Saves another copy of a received file to Downloads or the gallery; every tap makes a new one. */
-  function saveFile(id: string) {
-    void lan.saveToDevice(id).then(where => toast(`Saved to ${where}`)).catch(err => toast.error(err instanceof Error ? err.message : 'Could not save the file'));
+  function saveFile(id: string, quiet = false) {
+    const job = lan.saveToDevice(id);
+    void job.then(where => { if (!quiet) toast(`Saved to ${where}`); }).catch(err => toast.error(err instanceof Error ? err.message : 'Could not save the file'));
+    return job;
   }
 
   function openFile(id: string) {
@@ -613,7 +615,7 @@ function ChatView({
   onNudge, nudgeWait, peerAlerts, onPeerAlerts,
 }: {
   onEdit: (id: string, text: string) => void;
-  onSaveFile: (id: string) => void;
+  onSaveFile: (id: string, quiet?: boolean) => Promise<unknown> | void;
   onShareFile: (id: string) => void;
   onNudge: () => void;
   nudgeWait: number;
@@ -1026,7 +1028,7 @@ function ChatView({
       {viewer?.file && (
         <Suspense fallback={null}>
           <ImageViewer src={imageSrc(viewer.file) || ''} name={viewer.file.name} canSave={!viewer.mine && canOpenFile(viewer.file)}
-            onSave={() => onSaveFile(viewer.id)} onOpen={canOpenFile(viewer.file) ? () => onOpenFile(viewer.id) : undefined} onClose={() => setViewer(null)} />
+            onSave={() => Promise.resolve(onSaveFile(viewer.id, true))} onOpen={canOpenFile(viewer.file) ? () => onOpenFile(viewer.id) : undefined} onClose={() => setViewer(null)} />
         </Suspense>
       )}
       {menu && (

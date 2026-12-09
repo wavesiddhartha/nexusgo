@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { Icon } from '@/components/lan/Icon';
 
 /**
@@ -8,8 +8,19 @@ import { Icon } from '@/components/lan/Icon';
  * copy in the gallery every time, and "Open" hands the original file to a viewer app.
  */
 export default function ImageViewer({ src, name, canSave, onSave, onOpen, onClose }: {
-  src: string; name: string; canSave: boolean; onSave: () => void; onOpen?: () => void; onClose: () => void;
+  src: string; name: string; canSave: boolean; onSave: () => Promise<unknown>; onOpen?: () => void; onClose: () => void;
 }) {
+  // The confirmation lives on the button itself, so nothing covers the controls.
+  const [saved, setSaved] = useState(false);
+  const timer = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(timer.current), []);
+  function save() {
+    void onSave().then(() => {
+      setSaved(true);
+      window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => setSaved(false), 1600);
+    }).catch(() => undefined);
+  }
   useEffect(() => {
     const back = (event: KeyboardEvent) => { if (event.key === 'Escape') onClose(); };
     window.addEventListener('keydown', back);
@@ -28,7 +39,7 @@ export default function ImageViewer({ src, name, canSave, onSave, onOpen, onClos
       </div>
       <div className="flex items-center justify-center gap-3 px-5 pt-3" style={{ paddingBottom: 'calc(var(--safe-bottom) + 14px)' }}>
         {canSave && (
-          <button type="button" onClick={onSave} className="nx-btn nx-btn-sm" style={{ background: '#fff', color: '#0D0D0D' }}><Icon name="download" size={20} />Save to device</button>
+          <button type="button" onClick={save} aria-live="polite" className="nx-btn nx-btn-sm" style={{ background: '#fff', color: '#0D0D0D' }}><Icon name={saved ? 'checkmark' : 'download'} size={20} />{saved ? 'Saved' : 'Save to device'}</button>
         )}
         {onOpen && (
           <button type="button" onClick={onOpen} className="nx-btn nx-btn-sm" style={{ background: 'rgba(255,255,255,0.16)', color: '#fff' }}><Icon name="open" size={20} />Open</button>

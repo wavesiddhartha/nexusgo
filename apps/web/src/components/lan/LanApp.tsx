@@ -3,7 +3,7 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
 import { useLan, UNDO_MS, type LanMessage, type LanPeer, type LanReply, type LanSettings, type LanShare, type LanStorage, type LanTransfer } from '@/lan/useLan';
-import { VinylLogo } from '@/components/lan/Logo';
+import { NexusLogo } from '@/components/lan/Logo';
 import { Tapback, REACTIONS } from '@/components/lan/Tapback';
 import { reactionKey, loadRecent, saveRecent } from '@/components/lan/reactions';
 import { IntroSheet } from '@/components/lan/IntroSheet';
@@ -356,7 +356,7 @@ function LargeTitle({ title, trailing }: { title: string; trailing?: React.React
       {title === 'NexusGo'
         ? (
           <h1 className="nx-wordmark flex items-center gap-2.5 text-[28px] leading-[34px]" style={{ color: 'var(--ink)' }}>
-            <VinylLogo size={30} className="shrink-0 translate-y-[1px]" />NexusGo
+            <NexusLogo size={32} className="shrink-0 translate-y-[1px]" />NexusGo
           </h1>
         )
         : <h1 className="nx-serif text-[28px]" style={{ color: 'var(--ink)' }}>{title}</h1>}

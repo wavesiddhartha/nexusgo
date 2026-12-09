@@ -1,8 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Notification icon: monochrome vinyl silhouette -->
+<!-- Notification icon: the N with its two ring nodes -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp" android:viewportWidth="32" android:viewportHeight="32">
-  <group android:translateX="0" android:translateY="0" android:scaleX="1" android:scaleY="1">
-    <path android:pathData="M11,1h10v1h-10zM9,2h14v1h-14zM7,3h18v1h-18zM6,4h20v1h-20zM5,5h6v1h-6zM15,5h2v1h-2zM21,5h6v1h-6zM4,6h6v1h-6zM11,6h10v1h-10zM22,6h6v1h-6zM3,7h5v1h-5zM10,7h12v1h-12zM24,7h5v1h-5zM3,8h4v1h-4zM9,8h14v1h-14zM25,8h4v1h-4zM2,9h5v1h-5zM8,9h16v1h-16zM25,9h5v1h-5zM2,10h4v1h-4zM7,10h18v1h-18zM26,10h4v1h-4zM1,11h4v1h-4zM6,11h20v1h-20zM27,11h4v1h-4zM1,12h4v1h-4zM6,12h20v1h-20zM27,12h4v1h-4zM1,13h4v1h-4zM6,13h20v1h-20zM27,13h4v1h-4zM1,14h4v1h-4zM6,14h20v1h-20zM27,14h4v1h-4zM1,15h14v1h-14zM17,15h14v1h-14zM1,16h14v1h-14zM17,16h14v1h-14zM1,17h4v1h-4zM6,17h20v1h-20zM27,17h4v1h-4zM1,18h4v1h-4zM6,18h20v1h-20zM27,18h4v1h-4zM1,19h4v1h-4zM6,19h20v1h-20zM27,19h4v1h-4zM1,20h4v1h-4zM6,20h20v1h-20zM27,20h4v1h-4zM2,21h4v1h-4zM7,21h18v1h-18zM26,21h4v1h-4zM2,22h5v1h-5zM8,22h16v1h-16zM25,22h5v1h-5zM3,23h4v1h-4zM9,23h14v1h-14zM25,23h4v1h-4zM3,24h5v1h-5zM10,24h12v1h-12zM24,24h5v1h-5zM4,25h6v1h-6zM11,25h10v1h-10zM22,25h6v1h-6zM5,26h6v1h-6zM15,26h2v1h-2zM21,26h6v1h-6zM6,27h20v1h-20zM7,28h18v1h-18zM9,29h14v1h-14zM11,30h10v1h-10z" android:fillColor="#FF000000"/>
-  </group>
+    <path android:pathData="M10 19.4V9L22 23V12.6" android:strokeColor="#FFFFFFFF" android:strokeWidth="3.2"
+        android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/>
+    <path android:pathData="M6.2 23a3.8 3.8 0 1 0 7.6 0a3.8 3.8 0 1 0 -7.6 0zM8.4 23a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0zM18.2 9a3.8 3.8 0 1 0 7.6 0a3.8 3.8 0 1 0 -7.6 0zM20.4 9a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0z" android:fillColor="#FFFFFFFF" android:fillType="evenOdd"/>
 </vector>

@@ -1,7 +1,10 @@
-# Vinyl app icon (ACTIVE)
+# NexusGo app icon
 
-The vinyl is now the launcher icon (adaptive, round, monochrome/themed), notification small icon, splash mark,
-web icons and favicon. Everything is generated from `../vinyl.svg` by `docs/design/logo/make_icons.py`
-(run from the repo root; needs Pillow). Adaptive foreground: vinyl at 62% of the 108dp canvas, inside the 66dp
-safe zone, on a solid `#FAFAF7` background. The notification icon is a mono silhouette of the disc.
-Preview: `icon-vinyl-preview.png`.
+The mark is an original **N whose two ends are linked nodes**: a bold round-capped N with a ring at the bottom-left
+and the top-right, two devices on the same Wi-Fi joined by one line. Ink (#0D0D0D) and white only.
+
+- Sources: `../nexusgo-mark.svg` (badge), `../nexusgo-mark-glyph.svg` (bare N), `../nexusgo-lockup.svg` (badge + wordmark, Inter 600).
+- Everything is generated from one definition in `../make_icons.py` (run from the repo root; needs Pillow):
+  launcher (adaptive foreground/background/monochrome, legacy square and round), notification, splash (vector and PNG),
+  web icons, favicon and `apps/web/src/components/lan/Logo.tsx`.
+- Adaptive foreground: the mark is ~47x52 dp inside the 66 dp safe zone, on a solid ink background.

@@ -1318,10 +1318,10 @@ public final class NexusEngine {
         }
         long wantSize = msg.optLong("size");
         if (wantSize > 0) {
-            // Bytes land in the cache first and are then moved to Downloads tail-first (moveTailFirst), so the
+            // Bytes land in partDir() first and are then moved to Downloads tail-first (moveTailFirst), so the
             // file only needs its own size free, plus a small margin.
-            long free = app.getCacheDir().getUsableSpace();
-            File partial = new File(app.getCacheDir(), "nx-" + id);
+            long free = partDir().getUsableSpace();
+            File partial = new File(partDir(), "nx-" + id);
             long have0 = partial.exists() ? Math.min(partial.length(), wantSize) : 0;
             long need = (wantSize - have0) + (32L << 20);
             if (free < need) {
@@ -1351,8 +1351,8 @@ public final class NexusEngine {
         file.mime = msg.optString("mime", "application/octet-stream");
         file.size = msg.optLong("size");
         file.ms = msg.optLong("ms");
-        file.file = new File(app.getCacheDir(), "nx-" + id);
-        File meta = new File(app.getCacheDir(), "nx-" + id + ".meta");
+        file.file = new File(partDir(), "nx-" + id);
+        File meta = new File(partDir(), "nx-" + id + ".meta");
         if (meta.exists() && file.file.exists()) {
             try {
                 JSONObject old = new JSONObject(readText(meta));
@@ -1446,7 +1446,7 @@ public final class NexusEngine {
         incoming.remove(id);
         holdWake(false);
         try {
-            new File(app.getCacheDir(), "nx-" + id + ".meta").delete();
+            new File(partDir(), "nx-" + id + ".meta").delete();
             String audio = null;
             if (file.mime != null && file.mime.startsWith("audio/") && file.file.length() <= 8L * 1024L * 1024L) {
                 audio = java.util.Base64.getEncoder().encodeToString(readFully(file.file));
@@ -1744,7 +1744,7 @@ public final class NexusEngine {
                         Log.w(TAG, "checksum mismatch " + id);
                         incoming.remove(id);
                         closeIncoming(file, true);
-                        new File(app.getCacheDir(), "nx-" + id + ".meta").delete();
+                        new File(partDir(), "nx-" + id + ".meta").delete();
                         holdWake(false);
                         try { socket.getOutputStream().write('X'); socket.getOutputStream().flush(); } catch (Exception ignored) {}
                         emitProgress(file.peerId, rawId, file.name, 0, file.size, false);
@@ -2810,6 +2810,24 @@ public final class NexusEngine {
         }
         file.file.delete();
         return new String[] { "NexusGo", Uri.fromFile(dest).toString() };
+    }
+
+    private static long partSwept;
+
+    /**
+     * Partial downloads live in no-backup app storage, not the cache: Android trims the cache when the
+     * disk is nearly full, which is exactly when a big download is running. Week-old leftovers go.
+     */
+    static File partDir() {
+        File dir = new File(app.getNoBackupFilesDir(), "incoming");
+        if (!dir.exists()) dir.mkdirs();
+        long now = System.currentTimeMillis();
+        if (now - partSwept > 6 * 60 * 60 * 1000L) {
+            partSwept = now;
+            File[] kids = dir.listFiles();
+            if (kids != null) for (File kid : kids) if (now - kid.lastModified() > 7L * 24 * 60 * 60 * 1000L) kid.delete();
+        }
+        return dir;
     }
 
     static final int MOVE_BLOCK = 8 << 20;

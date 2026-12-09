@@ -1318,11 +1318,12 @@ public final class NexusEngine {
         }
         long wantSize = msg.optLong("size");
         if (wantSize > 0) {
-            // Bytes land in the cache first and are then copied to Downloads, so both copies exist for a moment.
+            // Bytes land in the cache first and are then moved to Downloads tail-first (moveTailFirst), so the
+            // file only needs its own size free, plus a small margin.
             long free = app.getCacheDir().getUsableSpace();
             File partial = new File(app.getCacheDir(), "nx-" + id);
             long have0 = partial.exists() ? Math.min(partial.length(), wantSize) : 0;
-            long need = (wantSize - have0) + wantSize + (32L << 20);
+            long need = (wantSize - have0) + (32L << 20);
             if (free < need) {
                 JSONObject full = new JSONObject();
                 full.put("type", "file-full");
@@ -2785,11 +2786,14 @@ public final class NexusEngine {
             values.put(MediaStore.Downloads.IS_PENDING, 1);
             Uri uri = app.getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
             if (uri == null) throw new java.io.IOException("Downloads unavailable");
-            try (OutputStream os = app.getContentResolver().openOutputStream(uri);
-                 InputStream in = new FileInputStream(file.file)) {
-                byte[] buf = new byte[STREAM_BUF];
-                int n;
-                while ((n = in.read(buf)) >= 0) if (os != null) os.write(buf, 0, n);
+            try (android.os.ParcelFileDescriptor pfd = app.getContentResolver().openFileDescriptor(uri, "rw")) {
+                if (pfd == null) throw new java.io.IOException("Downloads unavailable");
+                try (FileOutputStream os = new FileOutputStream(pfd.getFileDescriptor())) {
+                    moveTailFirst(file.file, os.getChannel());
+                }
+            } catch (Exception e) {
+                app.getContentResolver().delete(uri, null, null);
+                throw e;
             }
             values.clear();
             values.put(MediaStore.Downloads.IS_PENDING, 0);
@@ -2801,13 +2805,39 @@ public final class NexusEngine {
         if (dir == null) return new String[] { file.file.getAbsolutePath(), Uri.fromFile(file.file).toString() };
         if (!dir.exists()) dir.mkdirs();
         File dest = new File(dir, uniqueName(file.name));
-        try (InputStream in = new FileInputStream(file.file); OutputStream os = new FileOutputStream(dest)) {
-            byte[] buf = new byte[STREAM_BUF];
-            int n;
-            while ((n = in.read(buf)) >= 0) os.write(buf, 0, n);
+        try (java.io.RandomAccessFile os = new java.io.RandomAccessFile(dest, "rw")) {
+            moveTailFirst(file.file, os.getChannel());
         }
         file.file.delete();
         return new String[] { "NexusGo", Uri.fromFile(dest).toString() };
+    }
+
+    static final int MOVE_BLOCK = 8 << 20;
+
+    /**
+     * Moves src into dst from the end backwards, shrinking src after every block. Both copies never
+     * exist in full at once, so receiving needs about 1x the file size free (plus one block), not 2x.
+     */
+    static void moveTailFirst(File src, java.nio.channels.FileChannel dst) throws java.io.IOException {
+        try (java.io.RandomAccessFile raf = new java.io.RandomAccessFile(src, "rw");
+             java.nio.channels.FileChannel in = raf.getChannel()) {
+            java.nio.ByteBuffer buf = java.nio.ByteBuffer.allocate(MOVE_BLOCK);
+            long end = in.size();
+            while (end > 0) {
+                long start = Math.max(0, end - MOVE_BLOCK);
+                buf.clear();
+                buf.limit((int) (end - start));
+                while (buf.hasRemaining()) {
+                    if (in.read(buf, start + buf.position()) < 0) throw new java.io.IOException("short read");
+                }
+                buf.flip();
+                long at = start;
+                while (buf.hasRemaining()) at += dst.write(buf, at);
+                dst.force(false);
+                in.truncate(start);
+                end = start;
+            }
+        }
     }
 
     private static String uniqueName(String name) {

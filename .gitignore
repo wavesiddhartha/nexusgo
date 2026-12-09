@@ -30,3 +30,4 @@ Thumbs.db
 # Local environment variables
 .env*.local
 .env
+__pycache__/

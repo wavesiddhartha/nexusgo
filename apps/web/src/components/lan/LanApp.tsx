@@ -1098,7 +1098,7 @@ function ChatView({
           onInfo={() => { setInfo(menu.msg); setMenu(null); }}
           onOpen={menu.msg.file && canOpenFile(menu.msg.file) ? () => { onOpenFile(menu.msg.id); setMenu(null); } : undefined}
           onShare={menu.msg.file && canOpenFile(menu.msg.file) ? () => { onShareFile(menu.msg.id); setMenu(null); } : undefined}
-          onStar={!menu.msg.deleted ? () => { const on = !stars.has(menu.msg.id); stars.toggle(peer.id, menu.msg.id); setMenu(null); toast(on ? 'Starred' : 'Unstarred', { description: on ? 'Find it in Profile, Starred.' : undefined }); } : undefined}
+          onStar={!menu.msg.deleted ? () => { const on = !stars.has(menu.msg.id); stars.toggle(peer.id, menu.msg.id); setMenu(null); toast(on ? 'Starred' : 'Unstarred', { description: on ? 'Find it in Profile, Starred.' : undefined, id: 'starred', duration: 1600, className: 'nx-toast-passive' }); } : undefined}
           starred={stars.has(menu.msg.id)}
           onForward={onForward && !menu.msg.deleted && (menu.msg.file ? !!menu.msg.file.uri && !menu.msg.file.mime.startsWith('audio/') : !!menu.msg.text) ? () => {
             const m = menu.msg;
@@ -1290,6 +1290,8 @@ function FilesView({
   const [who, setWho] = useState<Who>('all');
   const [query, setQuery] = useState('');
   const [menu, setMenu] = useState<{ msg: LanMessage; url?: string } | null>(null);
+  // A confirmation toast from the last menu must not sit over the next one.
+  useEffect(() => { if (menu) toast.dismiss('starred'); }, [menu]);
   const press = useLongPress<{ msg: LanMessage; url?: string }>(item => setMenu(item));
   const nameOf = (id: string) => peers.find(person => person.id === id)?.name || 'someone';
   const all = useMemo(() => Object.values(messages).flat().filter(item => !item.deleted).sort((a, b) => b.ts - a.ts), [messages]);

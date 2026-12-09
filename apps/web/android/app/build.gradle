@@ -1,6 +1,8 @@
 apply plugin: 'com.android.application'
 
-def keystorePropertiesFile = rootProject.file("keystore.properties")
+// Release signing: point NEXUSGO_KEYSTORE_PROPERTIES at a keystore.properties kept OUTSIDE the repo
+// (storeFile, storePassword, keyAlias, keyPassword). Falls back to android/keystore.properties (gitignored).
+def keystorePropertiesFile = System.getenv("NEXUSGO_KEYSTORE_PROPERTIES") ? file(System.getenv("NEXUSGO_KEYSTORE_PROPERTIES")) : rootProject.file("keystore.properties")
 def keystoreProperties = new Properties()
 if (keystorePropertiesFile.exists()) {
     keystoreProperties.load(new FileInputStream(keystorePropertiesFile))

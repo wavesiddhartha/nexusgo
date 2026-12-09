@@ -59,6 +59,14 @@ final class GuestDrop {
 
     static void setListener(Listener l) { listener = l; }
 
+    /** Bytes served to guests, for the data-saved counter. */
+    static volatile java.util.function.LongConsumer meter;
+
+    private static void metered(long bytes) {
+        java.util.function.LongConsumer m = meter;
+        if (m != null && bytes > 0) { try { m.accept(bytes); } catch (Exception ignored) {} }
+    }
+
     /** What the drop serves: a single file, or a list of files that become one zip. */
     static final class Source {
         final List<Uri> uris = new ArrayList<>();
@@ -328,6 +336,7 @@ final class GuestDrop {
             s.active.incrementAndGet();
             notifyState(state(s, null));
             boolean ok = false;
+            long[] zippedBytes = { 0 };
             try {
                 ZipOutputStream zip = new ZipOutputStream(out);
                 byte[] buf = new byte[BUFFER];
@@ -341,6 +350,7 @@ final class GuestDrop {
                             while ((n = in.read(buf)) > 0) {
                                 if (s.stopped) throw new IOException("stopped");
                                 zip.write(buf, 0, n);
+                                zippedBytes[0] += n;
                             }
                         }
                     } catch (java.io.FileNotFoundException | SecurityException gone) {
@@ -354,6 +364,7 @@ final class GuestDrop {
                 ok = true;
             } finally {
                 s.active.decrementAndGet();
+                metered(zippedBytes[0]);
                 if (ok) s.downloads.incrementAndGet();
                 notifyState(state(s, null));
             }
@@ -398,6 +409,7 @@ final class GuestDrop {
             out.flush();
         } finally {
             s.active.decrementAndGet();
+            metered(sent);
             if (sent == range.length() && range.end == size - 1) s.downloads.incrementAndGet();
             notifyState(state(s, null));
         }

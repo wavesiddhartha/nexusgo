@@ -670,6 +670,12 @@ public class NexusLanPlugin extends Plugin {
     private interface Answer { JSObject run() throws Exception; }
 
     @PluginMethod
+    public void dataSaved(PluginCall call) { call.resolve(NexusEngine.dataSavedJson()); }
+
+    @PluginMethod
+    public void dataSavedReset(PluginCall call) { answer(call, NexusEngine::dataSavedReset); }
+
+    @PluginMethod
     public void roomsList(PluginCall call) { call.resolve(NexusEngine.roomsJson()); }
 
     @PluginMethod

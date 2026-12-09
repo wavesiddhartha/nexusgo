@@ -1,5 +1,6 @@
 'use client';
 
+import type { DataSavedState } from './datasaved';
 import { addRoomMessage, emptyRooms, readRooms, type RoomMessage, type RoomsState } from './rooms';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PluginListenerHandle } from '@capacitor/core';
@@ -161,6 +162,8 @@ type NativeLan = {
   hotspotStop(): Promise<HotspotState>;
   hotspotStatus(): Promise<HotspotState>;
   roomsList(): Promise<RoomsState>;
+  dataSaved(): Promise<DataSavedState>;
+  dataSavedReset(): Promise<DataSavedState>;
   roomCreate(opts: { name: string }): Promise<RoomsState>;
   roomJoin(opts: { id: string }): Promise<RoomsState>;
   roomLeave(): Promise<RoomsState>;
@@ -852,6 +855,13 @@ export function useLan() {
     setRoomError('');
     try { const msg = await api.roomPickFile(); if (!msg.cancelled) setRoomMessages(prev => addRoomMessage(prev, msg)); } catch (err) { roomErr(err, 'Couldn’t send the file.'); }
   }, []);
+  const loadDataSaved = useCallback(async (): Promise<DataSavedState | null> => {
+    if (demoRef.current) return { month: '2026-12', monthSent: 1_200_000_000, monthReceived: 2_100_000_000, monthSkipped: 300_000_000, monthTotal: 3_600_000_000, allTime: 18_400_000_000, allSkipped: 900_000_000 };
+    try { return (await nativeApi.current?.dataSaved?.()) || null; } catch { return null; }
+  }, []);
+  const resetDataSaved = useCallback(async (): Promise<DataSavedState | null> => {
+    try { return (await nativeApi.current?.dataSavedReset?.()) || null; } catch { return null; }
+  }, []);
   useEffect(() => {
     if (!started) return;
     nativeApi.current?.roomsList?.().then(r => setRooms(readRooms(r))).catch(() => undefined);
@@ -980,6 +990,7 @@ export function useLan() {
     waiting: [...waiting, ...Object.values(nativeWaiting)],
     drop, setDrop, dropStart, dropPickAndStart, dropPickFolderAndStart, dropClose,
     hotspot, setHotspotOn,
+    loadDataSaved, resetDataSaved,
     rooms, roomMessages, roomError, setRoomError, roomClosed, setRoomClosed, roomCreate, roomJoin, roomLeave, roomEnd, roomSend, roomSendFile,
     rename, sendChat, pickFile, retryMessage, sendTyping, sendFile, cancelTransfer, pauseTransfer, resumeTransfer, sendReact, sendAbout, sendAvatar, sendReceipt, deleteMessage, undoDelete, openFile, editMessage, saveToDevice, clearChat, unblock, setMute, storage, clearCache, share, trace, setTrace,
     requestNotifications, eraseLocal, subscribe, watch, block, localNetworkAllowed, readClip, pendingShare, sendToMany, clearShare,

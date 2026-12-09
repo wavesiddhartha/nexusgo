@@ -19,6 +19,8 @@ import { useStars } from '@/lan/starred';
 import { SendTo } from '@/components/lan/SendTo';
 import { GuestDropSheet } from '@/components/lan/GuestDrop';
 import { HotspotSheet, type HotspotState } from '@/components/lan/HotspotSheet';
+import { DataSavedCard } from '@/components/lan/DataSavedCard';
+import type { DataSavedState } from '@/lan/datasaved';
 import { CreateRoomSheet, RoomView, RoomsSection } from '@/components/lan/Rooms';
 import { closedText } from '@/lan/rooms';
 import { ChatBg, ChatBgPicker } from '@/components/lan/ChatBg';
@@ -307,6 +309,8 @@ function LanAppInner() {
             onTrace={mode => void lan.setTrace(mode)}
             hotspot={lan.hotspot}
             onHotspot={on => void lan.setHotspotOn(on)}
+            loadDataSaved={lan.loadDataSaved}
+            resetDataSaved={lan.resetDataSaved}
             blocked={lan.blockedIds.map(id => { const person = [...lan.blockedPeers, ...lan.peers].find(item => item.id === id); return { id, name: person?.name || `Phone ${id.slice(0, 4).toUpperCase()}`, avatar: person?.avatar }; })}
             onUnblock={id => void lan.unblock(id).then(() => toast('Unblocked')).catch(() => toast.error('Could not unblock'))}
             loadStorage={lan.storage}
@@ -1642,8 +1646,10 @@ function traceLabel(mode: TraceMode) {
 }
 
 function ProfileView({
-  me, onRename, onOpen, onErase, settings, onSound, onPreviewSound, onAlerts, onAvatar, blocked, onUnblock, loadStorage, onClearCache, peers, messages, onJump, trace, onTrace, hotspot, onHotspot,
+  me, onRename, onOpen, onErase, settings, onSound, onPreviewSound, onAlerts, onAvatar, blocked, onUnblock, loadStorage, onClearCache, peers, messages, onJump, trace, onTrace, hotspot, onHotspot, loadDataSaved, resetDataSaved,
 }: {
+  loadDataSaved?: () => Promise<DataSavedState | null>;
+  resetDataSaved?: () => Promise<DataSavedState | null>;
   onAvatar: (key: string) => Promise<void>;
   settings: LanSettings | null;
   onSound: (sound: string) => void;
@@ -1703,6 +1709,7 @@ function ProfileView({
         </button>
       </div>
 
+      {loadDataSaved && resetDataSaved && <DataSavedCard load={loadDataSaved} reset={resetDataSaved} />}
       <Card label="Chat">
         <CardRow icon="star" label="Starred" value={starred.length ? String(starred.length) : 'None'} onClick={() => setSheet('starred')} />
         <CardRow icon="images" label="Chat background" value={BACKGROUNDS.find(b => b.id === chatBg.global)?.label} onClick={() => setSheet('bg')} last />

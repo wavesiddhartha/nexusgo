@@ -211,6 +211,8 @@ public final class NexusEngine {
         loadOutbox();
         hashes = new HashIndex(new File(app.getFilesDir(), "hashes.json"));
         hashes.load();
+        dataSaved.load(prefs().getString("dataSaved", ""));
+        GuestDrop.meter = bytes -> { dataSaved.addSent(bytes, System.currentTimeMillis()); saveDataSaved(); };
         outQueue = OutQueue.fromJson(prefs().getString("outq", ""));
         channels();
         PowerManager pm = (PowerManager) app.getSystemService(Context.POWER_SERVICE);
@@ -491,6 +493,8 @@ public final class NexusEngine {
         sentCopies.clear();
         deleteTree(new File(app.getFilesDir(), "sent"));
         if (hashes != null) { hashes.clear(); hashes.saveIfDirty(); }
+        dataSaved.load(null);
+        flushDataSaved();
         synchronized (incoming) {
             for (Incoming file : incoming.values()) closeIncoming(file, true);
             incoming.clear();
@@ -984,6 +988,8 @@ public final class NexusEngine {
         msg.put("from", myId);
         write(peer.link, msg);
         appendSent(id, data, at);
+        dataSaved.addSent((data == null ? 0 : data.length()) * 3L / 4L, System.currentTimeMillis());
+        saveDataSaved();
     }
 
     static void fileEnd(String peerId, String id, String name, String mime, long size, long ms, String thumb, String data) throws Exception {
@@ -1683,6 +1689,8 @@ public final class NexusEngine {
         byte[] bytes = java.util.Base64.getDecoder().decode(msg.optString("data"));
         file.out.write(bytes);
         file.have += bytes.length;
+        dataSaved.addReceived(bytes.length, System.currentTimeMillis());
+        saveDataSaved();
         if (file.have == bytes.length || file.have % (256 * 1024) < bytes.length) {
             JSObject ev = new JSObject();
             ev.put("type", "file-progress");
@@ -1964,6 +1972,7 @@ public final class NexusEngine {
         String rawId = head.optString("id");
         String id = safeId(rawId);
         Incoming file = incoming.get(id);
+        long moved = 0;
         try {
             if (file == null || !file.stream || file.token.isEmpty() || isBlocked(file.peerId) || !file.token.equals(head.optString("token"))) {
                 Log.w(TAG, "stream rejected " + id);
@@ -2005,6 +2014,7 @@ public final class NexusEngine {
                 file.out.write(buf, 0, n);
                 if (digest != null) digest.update(buf, 0, n);
                 file.have += n;
+                moved += n;
                 long now = System.currentTimeMillis();
                 if (now - lastEmit > 250) {
                     lastEmit = now;
@@ -2053,6 +2063,7 @@ public final class NexusEngine {
             if (file != null) pauseOne(id, file);
         } finally {
             try { socket.close(); } catch (Exception ignored) {}
+            if (moved > 0) { dataSaved.addReceived(moved, System.currentTimeMillis()); flushDataSaved(); }
         }
     }
 
@@ -2347,6 +2358,7 @@ public final class NexusEngine {
         outSent.put(id, have);
         holdWake(true);
         String streamedSha = null;
+        long moved = 0;
         Socket socket = new Socket();
         try {
             socket.setSendBufferSize(STREAM_BUF);
@@ -2380,6 +2392,7 @@ public final class NexusEngine {
                     os.write(buf, 0, n);
                     digest.update(buf, 0, n);
                     sent += n;
+                    moved += n;
                     long now = System.currentTimeMillis();
                     if (now - lastEmit > 250) {
                         outSent.put(id, sent);
@@ -2405,6 +2418,7 @@ public final class NexusEngine {
             outStreams.remove(id);
             try { socket.close(); } catch (Exception ignored) {}
             holdWake(false);
+            if (moved > 0) { dataSaved.addSent(moved, System.currentTimeMillis()); flushDataSaved(); }
         }
         JSONObject end = new JSONObject();
         end.put("type", "file-end");
@@ -2555,8 +2569,34 @@ public final class NexusEngine {
         onSkipped(size);
     }
 
-    /** Hook for the data-saved counter. */
-    private static void onSkipped(long bytes) {}
+    /** Smart-sync skips count separately in the data-saved counter. */
+    private static void onSkipped(long bytes) { dataSaved.addSkipped(bytes, System.currentTimeMillis()); saveDataSaved(); }
+
+    static final DataSaved dataSaved = new DataSaved(null);
+    private static long dataSavedAt;
+
+    /** Written at most every 2 s while bytes flow, and always at the end of a transfer. */
+    static void saveDataSaved() {
+        long now = System.currentTimeMillis();
+        if (now - dataSavedAt < 2000) return;
+        dataSavedAt = now;
+        flushDataSaved();
+    }
+
+    static void flushDataSaved() {
+        dataSavedAt = System.currentTimeMillis();
+        try { prefs().edit().putString("dataSaved", dataSaved.toJson().toString()).apply(); } catch (Exception ignored) {}
+    }
+
+    static JSObject dataSavedJson() {
+        try { return new JSObject(dataSaved.summary(System.currentTimeMillis()).toString()); } catch (Exception e) { return new JSObject(); }
+    }
+
+    static JSObject dataSavedReset() {
+        dataSaved.reset(System.currentTimeMillis());
+        flushDataSaved();
+        return dataSavedJson();
+    }
 
     /**
      * Background indexer: hashes files in history that came in before smart sync (or whose hash was never kept),

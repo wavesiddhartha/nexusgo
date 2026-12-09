@@ -16,7 +16,7 @@ const ROW_H = 48;
  * standard emoji sits above it and the actions list below. Fades and a short slide only.
  */
 export function Tapback({
-  msg, rect, mine, myReaction, onClose, onReact, onReply, onCopy, onEdit, onSave, onShare, onStar, starred, onForward, onInfo, onOpen, onRetry, onDelete, quick = REACTIONS as unknown as string[], onMore, onSelect,
+  msg, rect, mine, myReaction, onClose, onReact, onReply, onCopy, onEdit, onSave, onShare, onDrop, onStar, starred, onForward, onInfo, onOpen, onRetry, onDelete, quick = REACTIONS as unknown as string[], onMore, onSelect,
 }: {
   quick?: string[];
   onMore?: () => void;
@@ -34,6 +34,7 @@ export function Tapback({
   /** Received pictures and files: save another copy to Downloads or the gallery. */
   onSave?: () => void;
   onShare?: () => void;
+  onDrop?: () => void;
   onStar?: () => void;
   onForward?: () => void;
   starred?: boolean;
@@ -56,6 +57,7 @@ export function Tapback({
     ...(onOpen ? [{ icon: 'open' as IconName, label: 'Open', run: onOpen }] : []),
     ...(onForward ? [{ icon: 'send' as IconName, label: 'Send to…', run: onForward }] : []),
     ...(onShare ? [{ icon: 'share' as IconName, label: 'Share', run: onShare }] : []),
+    ...(onDrop ? [{ icon: 'qr' as IconName, label: 'Share by QR', run: onDrop }] : []),
     ...(onStar ? [{ icon: 'star' as IconName, label: starred ? 'Unstar' : 'Star', run: onStar }] : []),
     ...(onRetry ? [{ icon: 'reload' as IconName, label: 'Send again', run: onRetry }] : []),
     { icon: 'information-circle', label: 'Info', run: onInfo },

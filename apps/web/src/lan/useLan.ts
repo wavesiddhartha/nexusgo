@@ -4,6 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PluginListenerHandle } from '@capacitor/core';
 import { demoPack } from '@/lan/demo';
 import { applyDelete, withReaction } from '@/lan/model';
+import type { DropState } from '@/components/lan/GuestDrop';
 
 export interface LanMe {
   id: string; name: string; about?: string; avatar?: string; host: string; port: number; rev?: number;
@@ -146,6 +147,10 @@ type NativeLan = {
   clearShare(): Promise<void>;
   traceGet(): Promise<{ mode: TraceMode; debugMs: number }>;
   traceSet(opts: { mode: TraceMode; debugMs?: number }): Promise<{ mode: TraceMode; debugMs: number }>;
+  dropStart(opts: { id?: string; ttlMs?: number }): Promise<DropState>;
+  dropPick(): Promise<{ cancelled?: boolean; name?: string; size?: number; mime?: string }>;
+  dropStop(): Promise<void>;
+  dropStatus(): Promise<DropState>;
   deleteMessage(opts: { peerId: string; id: string; everyone: boolean }): Promise<void>;
   clearChat(opts: { peerId: string }): Promise<void>;
   unblock(opts: { peerId: string }): Promise<void>;
@@ -201,6 +206,12 @@ export function useLan() {
       // Leaves no trace sends the whole history again after a purge, so what is gone stays gone.
       if ((ev as LanEvent & { replace?: boolean }).replace) setMessages({});
       for (const item of ev.messages) apply(item);
+      return;
+    }
+    if (ev.type === 'drop') {
+      const d = ev as unknown as DropState;
+      // Update the open sheet; if the user already closed it, stay closed.
+      setDrop(prev => (prev ? { ...prev, ...d } : prev));
       return;
     }
     if (ev.type === 'state' && ev.me && ev.peers) {
@@ -778,6 +789,23 @@ export function useLan() {
   };
   const clearShare = async () => { try { await nativeApi.current?.clearShare(); } catch { /* nothing waiting */ } };
   const [trace, setTraceState] = useState<{ mode: TraceMode; debugMs: number }>({ mode: 'off', debugMs: 0 });
+  const [drop, setDrop] = useState<DropState | null>(null);
+  const dropStart = useCallback(async (opts: { id?: string }) => {
+    if (!nativeApi.current?.dropStart) { setDrop({ active: false, error: 'Guest drop needs the Android app.' }); return; }
+    try { setDrop(await nativeApi.current.dropStart(opts)); } catch (err) { setDrop({ active: false, error: err instanceof Error ? err.message.replace(/^"|"$/g, '') : 'Could not start the guest drop.' }); }
+  }, []);
+  const dropPickAndStart = useCallback(async () => {
+    if (!nativeApi.current?.dropPick) { setDrop({ active: false, error: 'Guest drop needs the Android app.' }); return; }
+    try {
+      const picked = await nativeApi.current.dropPick();
+      if (picked.cancelled) return;
+      setDrop(await nativeApi.current.dropStart({}));
+    } catch (err) { setDrop({ active: false, error: err instanceof Error ? err.message : 'Could not start the guest drop.' }); }
+  }, []);
+  const dropClose = useCallback(async () => {
+    setDrop(null);
+    try { await nativeApi.current?.dropStop?.(); } catch { /* already stopped */ }
+  }, []);
   useEffect(() => {
     let stop = false;
     const load = () => { nativeApi.current?.traceGet().then(t => { if (!stop && t) setTraceState({ mode: t.mode, debugMs: t.debugMs || 0 }); }).catch(() => undefined); };
@@ -865,6 +893,7 @@ export function useLan() {
   return {
     me, peers: peers.filter(peer => !blockedIds.includes(peer.id)), blockedPeers: peers.filter(peer => blockedIds.includes(peer.id)), blockedIds, messages, ready, started, demo, transfers, typing, nativeFiles,
     waiting: [...waiting, ...Object.values(nativeWaiting)],
+    drop, setDrop, dropStart, dropPickAndStart, dropClose,
     rename, sendChat, pickFile, retryMessage, sendTyping, sendFile, cancelTransfer, pauseTransfer, resumeTransfer, sendReact, sendAbout, sendAvatar, sendReceipt, deleteMessage, undoDelete, openFile, editMessage, saveToDevice, clearChat, unblock, setMute, storage, clearCache, share, trace, setTrace,
     requestNotifications, eraseLocal, subscribe, watch, block, localNetworkAllowed, readClip, pendingShare, sendToMany, clearShare,
     settings, setSound, previewSound, setAlerts, setPeerAlerts, nudge, dismissAlert, isNative: () => native.current,

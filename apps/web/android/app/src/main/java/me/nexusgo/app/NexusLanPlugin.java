@@ -181,6 +181,110 @@ public class NexusLanPlugin extends Plugin {
         call.resolve();
     }
 
+    // ── QR guest drop ─────────────────────────────────────────────────────────────────────────
+    private Uri dropPicked;
+
+    private void wireDrop() {
+        GuestDrop.setListener(ev -> post(ev));
+    }
+
+    /** Starts a guest drop for a file in chat history ({id}) or the file picked with dropPick. */
+    @PluginMethod
+    public void dropStart(PluginCall call) {
+        wireDrop();
+        executor.execute(() -> {
+            try {
+                GuestDrop.Source src = new GuestDrop.Source();
+                String id = call.getString("id", "");
+                Uri uri = null;
+                String name = "file", mime = "application/octet-stream";
+                long size = -1;
+                if (id != null && !id.isEmpty()) {
+                    JSObject info = NexusEngine.fileInfo(id);
+                    if (info == null) throw new IllegalArgumentException("This file is no longer on this phone");
+                    uri = Uri.parse(info.getString("uri"));
+                    name = info.getString("name", "file");
+                    mime = info.getString("mime", "application/octet-stream");
+                    size = info.optLong("size", -1);
+                } else if (dropPicked != null) {
+                    uri = dropPicked;
+                    String[] meta = describe(uri);
+                    name = meta[0];
+                    mime = meta[1];
+                    size = Long.parseLong(meta[2]);
+                }
+                if (uri == null) throw new IllegalArgumentException("Pick a file to share");
+                src.uris.add(uri);
+                src.names.add(name);
+                src.sizes.add(size);
+                src.name = name;
+                src.mime = mime;
+                call.resolve(GuestDrop.start(getContext().getApplicationContext(), src, call.getData().optLong("ttlMs", 0)));
+            } catch (Exception e) {
+                call.reject(e.getMessage() == null ? "Could not start the guest drop" : e.getMessage());
+            }
+        });
+    }
+
+    /** Picks a file to share by QR, without sending it to anyone. */
+    @PluginMethod
+    public void dropPick(PluginCall call) {
+        Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        intent.addCategory(Intent.CATEGORY_OPENABLE);
+        intent.setType("*/*");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+        startActivityForResult(call, intent, "dropPicked");
+    }
+
+    @ActivityCallback
+    private void dropPicked(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        Intent data = result.getData();
+        Uri uri = data == null ? null : data.getData();
+        if (result.getResultCode() != Activity.RESULT_OK || uri == null) {
+            JSObject none = new JSObject();
+            none.put("cancelled", true);
+            call.resolve(none);
+            return;
+        }
+        dropPicked = uri;
+        JSObject o = new JSObject();
+        String[] meta = describe(uri);
+        o.put("name", meta[0]);
+        o.put("mime", meta[1]);
+        o.put("size", Long.parseLong(meta[2]));
+        call.resolve(o);
+    }
+
+    private String[] describe(Uri uri) {
+        String name = "file", mime = "application/octet-stream";
+        long size = -1;
+        try (android.database.Cursor c = getContext().getContentResolver().query(uri, null, null, null, null)) {
+            if (c != null && c.moveToFirst()) {
+                int n = c.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME);
+                int z = c.getColumnIndex(android.provider.OpenableColumns.SIZE);
+                if (n >= 0 && !c.isNull(n)) name = c.getString(n);
+                if (z >= 0 && !c.isNull(z)) size = c.getLong(z);
+            }
+        } catch (Exception ignored) {}
+        try {
+            String m = getContext().getContentResolver().getType(uri);
+            if (m != null) mime = m;
+        } catch (Exception ignored) {}
+        return new String[] { name, mime, String.valueOf(size) };
+    }
+
+    @PluginMethod
+    public void dropStop(PluginCall call) {
+        GuestDrop.stop("stopped");
+        call.resolve();
+    }
+
+    @PluginMethod
+    public void dropStatus(PluginCall call) {
+        call.resolve(GuestDrop.status());
+    }
+
     @PluginMethod
     public void getState(PluginCall call) {
         call.resolve(NexusEngine.getState());

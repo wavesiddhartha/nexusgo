@@ -17,6 +17,7 @@ import { Icon, type IconName } from '@/components/lan/Icon';
 import { useChatBg, BACKGROUNDS, type BgId } from '@/lan/chatbg';
 import { useStars } from '@/lan/starred';
 import { SendTo } from '@/components/lan/SendTo';
+import { GuestDropSheet } from '@/components/lan/GuestDrop';
 import { ChatBg, ChatBgPicker } from '@/components/lan/ChatBg';
 import { AstryxRoot, Sheet, SheetAction, SheetGroup, warmSheets } from '@/components/lan/Sheet';
 import { CONTACT } from '@/legal/copy';
@@ -247,6 +248,7 @@ function LanAppInner() {
             onEdit={(id, text) => void lan.editMessage(openPeer.id, id, text).catch(err => toast.error(err instanceof Error ? err.message : 'Could not edit the message'))}
             onSaveFile={saveFile}
             onShareFile={id => void lan.share({ id }).catch(err => toast.error(err instanceof Error ? err.message : 'Could not share'))}
+            onDropFile={id => void lan.dropStart({ id })}
             myId={lan.me?.id || ''}
             onNudge={() => void sendNudge(openPeer)}
             nudgeWait={Math.max(0, Math.ceil(((nudgedAt[openPeer.id] || 0) + NUDGE_MS - now) / 1000))}
@@ -295,7 +297,8 @@ function LanAppInner() {
         ) : tab === 'files' ? (
           <FilesView messages={lan.messages} peers={lan.peers} transfers={Object.values(lan.transfers)} now={now} onCancel={id => lan.cancelTransfer(id)} onPause={lan.nativeFiles ? lan.pauseTransfer : undefined} onResume={lan.nativeFiles ? lan.resumeTransfer : undefined} onOpen={(id, msgId) => openAt(id, msgId)} onOpenFile={openFile} onSaveFile={saveFile}
             onDelete={(peerId, id, everyone) => { lan.deleteMessage(peerId, id, everyone); toast('Deleted', { id: 'deleted', duration: UNDO_MS - 500, action: { label: 'Undo', onClick: () => lan.undoDelete(id) } }); }}
-            onShare={target => void lan.share(target).catch(err => toast.error(err instanceof Error ? err.message : 'Could not share'))} />
+            onShare={target => void lan.share(target).catch(err => toast.error(err instanceof Error ? err.message : 'Could not share'))}
+            onDrop={(id, pick) => void (pick ? lan.dropPickAndStart() : lan.dropStart({ id }))} />
         ) : (
           <ChatList
             ready={lan.ready}
@@ -332,6 +335,7 @@ function LanAppInner() {
         onDismiss={() => { if (calling) void lan.dismissAlert(calling.peerId).catch(() => undefined); setCalling(null); }}
         onReply={() => { if (!calling) return; void lan.dismissAlert(calling.peerId).catch(() => undefined); setLegal(null); setTab('chats'); setOpenId(calling.peerId); setCalling(null); }}
       />
+      <GuestDropSheet drop={lan.drop} onStop={() => void lan.dropClose()} />
       <SendTo share={sendTo} peers={lan.peers} messages={lan.messages} transfers={lan.transfers} onClose={closeSendTo}
         onSend={async peerIds => {
           if (!sendTo) return [];
@@ -683,13 +687,14 @@ function WifiPill({ ready, count }: { ready: boolean; count: number }) {
 /* ── Chat ───────────────────────────────────────────────────────────────── */
 
 function ChatView({
-  peer, messages, typing, transfers, waiting, now, onBack, onSend, onTyping, onFile, onCancel, onPause, onResume, onDelete, onRetry, onReact, onOpenFile, onEdit, onSaveFile, onShareFile, onPick, myId, onBlock, jumpId, onJumped, onReadClip, onForward,
+  peer, messages, typing, transfers, waiting, now, onBack, onSend, onTyping, onFile, onCancel, onPause, onResume, onDelete, onRetry, onReact, onOpenFile, onEdit, onSaveFile, onShareFile, onDropFile, onPick, myId, onBlock, jumpId, onJumped, onReadClip, onForward,
   onNudge, nudgeWait, peerAlerts, onPeerAlerts, traceOn,
 }: {
   traceOn?: boolean;
   onEdit: (id: string, text: string) => void;
   onSaveFile: (id: string, quiet?: boolean) => Promise<unknown> | void;
   onShareFile: (id: string) => void;
+  onDropFile?: (id: string) => void;
   onNudge: () => void;
   nudgeWait: number;
   peerAlerts: boolean;
@@ -1107,6 +1112,7 @@ function ChatView({
           onInfo={() => { setInfo(menu.msg); setMenu(null); }}
           onOpen={menu.msg.file && canOpenFile(menu.msg.file) ? () => { onOpenFile(menu.msg.id); setMenu(null); } : undefined}
           onShare={menu.msg.file && canOpenFile(menu.msg.file) ? () => { onShareFile(menu.msg.id); setMenu(null); } : undefined}
+          onDrop={onDropFile && menu.msg.file && canOpenFile(menu.msg.file) ? () => { onDropFile(menu.msg.id); setMenu(null); } : undefined}
           onStar={!menu.msg.deleted ? () => { const on = !stars.has(menu.msg.id); stars.toggle(peer.id, menu.msg.id); setMenu(null); toast(on ? 'Starred' : 'Unstarred', { description: on ? 'Find it in Profile, Starred.' : undefined, id: 'starred', duration: 1600, className: 'nx-toast-passive' }); } : undefined}
           starred={stars.has(menu.msg.id)}
           onForward={onForward && !menu.msg.deleted && (menu.msg.file ? !!menu.msg.file.uri && !menu.msg.file.mime.startsWith('audio/') : !!menu.msg.text) ? () => {
@@ -1280,7 +1286,7 @@ const FILE_EMPTY: Record<FileTab, { icon: IconName; title: string; body: string 
 };
 
 function FilesView({
-  messages, peers, transfers, now, onCancel, onPause, onResume, onOpen, onOpenFile, onSaveFile, onDelete, onShare,
+  messages, peers, transfers, now, onCancel, onPause, onResume, onOpen, onOpenFile, onSaveFile, onDelete, onShare, onDrop,
 }: {
   messages: Record<string, LanMessage[]>;
   peers: LanPeer[];
@@ -1294,6 +1300,7 @@ function FilesView({
   onSaveFile: (id: string) => void;
   onDelete: (peerId: string, id: string, everyone: boolean) => void;
   onShare: (target: { id?: string; text?: string }) => void;
+  onDrop?: (id: string, pick?: boolean) => void;
 }) {
   const [tab, setTab] = useState<FileTab>('media');
   const [who, setWho] = useState<Who>('all');
@@ -1317,7 +1324,7 @@ function FilesView({
 
   return (
     <div className="flex-1 overflow-y-auto">
-      <LargeTitle title="Files" />
+      <LargeTitle title="Files" trailing={onDrop ? <RoundButton icon="qr" label="Share a file by QR" onClick={() => onDrop('', true)} /> : undefined} />
       <div className="px-5 pt-5">
         <SearchField value={query} onChange={setQuery} label="Search files and links" placeholder="Search files and links" />
         <FilterPills label="Kind" value={tab} onChange={setTab} className="mt-4"
@@ -1408,6 +1415,7 @@ function FilesView({
                 : <SheetAction icon="open" label="Open" onClick={() => { open(menu.msg); setMenu(null); }} />}
               <SheetAction icon="chatbubble" label="Show in chat" onClick={() => { onOpen(menu.msg.peerId, menu.msg.id); setMenu(null); }} />
               <SheetAction icon="share" label="Share" onClick={() => { onShare(menu.url ? { text: menu.url } : { id: menu.msg.id }); setMenu(null); }} />
+              {onDrop && !menu.url && menu.msg.file && canOpenFile(menu.msg.file) && <SheetAction icon="qr" label="Share by QR" onClick={() => { onDrop(menu.msg.id); setMenu(null); }} />}
               {!menu.url && !menu.msg.mine && menu.msg.file && canOpenFile(menu.msg.file) && <SheetAction icon="download" label="Save to device" onClick={() => { onSaveFile(menu.msg.id); setMenu(null); }} />}
               {menu.msg.mine && <SheetAction icon="trash" label="Delete for everyone" danger onClick={() => { onDelete(menu.msg.peerId, menu.msg.id, true); setMenu(null); }} />}
               <SheetAction icon="trash" label="Delete for me" danger last onClick={() => { onDelete(menu.msg.peerId, menu.msg.id, false); setMenu(null); }} />

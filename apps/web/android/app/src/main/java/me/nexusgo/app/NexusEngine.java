@@ -825,6 +825,20 @@ public final class NexusEngine {
     }
 
     /** Opens a received file in another app. Returns false when the file is gone. */
+    /** Name, mime, size and stored uri of a file in history, or null if it is gone. */
+    static JSObject fileInfo(String id) {
+        synchronized (history) {
+            JSONObject ev = HistoryOps.find(history, id);
+            if (ev == null || !"file".equals(ev.optString("type")) || ev.optString("uri").isEmpty()) return null;
+            JSObject o = new JSObject();
+            o.put("uri", ev.optString("uri"));
+            o.put("name", ev.optString("name", "file"));
+            o.put("mime", ev.optString("mime", "application/octet-stream"));
+            o.put("size", ev.optLong("size", -1));
+            return o;
+        }
+    }
+
     static boolean openFile(String id) {
         String uri = null;
         String mime = "*/*";

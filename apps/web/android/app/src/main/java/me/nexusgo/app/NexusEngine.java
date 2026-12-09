@@ -237,7 +237,10 @@ public final class NexusEngine {
     // ── Leaves no trace ──────────────────────────────────────────────────────────────────────
     private static volatile String traceMode = "off";
     private static volatile long traceDebugMs = 0;
-    /** The strictest cutoff each linked phone told us about (0 = none). */
+    /**
+     * The window each linked phone asked for, as a duration in ms (0 = none, Long.MAX_VALUE = delete all).
+     * A duration, not an absolute time: the cutoff moves forward as time passes, so later messages expire too.
+     */
     private static final Map<String, Long> peerTrace = new ConcurrentHashMap<>();
     /** Messages purged here, kept in memory so a phone that re-sends an old message can't bring it back. */
     private static final Set<String> purgedIds = ConcurrentHashMap.newKeySet();
@@ -264,8 +267,19 @@ public final class NexusEngine {
 
     /** The cutoff from this phone's own setting. */
     private static long ownCutoff(boolean closing) {
+        return TracePolicy.cutoffFor(ownWindow(closing), System.currentTimeMillis());
+    }
+
+    /** This phone's window as a duration in ms. "close" only applies while closing (or at the next launch). */
+    private static long ownWindow(boolean closing) {
         if ("close".equals(traceMode)) return closing ? Long.MAX_VALUE : 0;
-        return TracePolicy.cutoff(traceMode, System.currentTimeMillis(), traceDebugMs);
+        return TracePolicy.window(traceMode, traceDebugMs);
+    }
+
+    /** The cutoff a peer's window gives right now. */
+    private static long peerCutoff(String peerId, long now) {
+        Long w = peerId == null ? null : peerTrace.get(peerId);
+        return w == null ? 0 : TracePolicy.cutoffFor(w, now);
     }
 
     private static void sendTrace(Peer peer) {
@@ -274,27 +288,49 @@ public final class NexusEngine {
             msg.put("type", "trace");
             msg.put("mode", traceMode);
             // "close" only purges at close; while open there is nothing to tell yet.
-            msg.put("cutoff", "close".equals(traceMode) ? 0 : ownCutoff(false));
+            msg.put("window", "close".equals(traceMode) ? 0 : ownWindow(false));
             write(peer.link, msg);
-        } catch (Exception ignored) {}
+        } catch (Exception e) { Log.w(TAG, "trace send failed " + e); }
     }
 
     private static void onTrace(Peer peer, JSONObject msg) {
-        long cutoff = msg.optLong("cutoff", 0);
-        if ("close".equals(msg.optString("mode")) && msg.optBoolean("closing", false)) cutoff = Long.MAX_VALUE;
-        peerTrace.put(peer.id, Math.max(0, cutoff));
+        long window = msg.optLong("window", 0);
+        if ("close".equals(msg.optString("mode")) && msg.optBoolean("closing", false)) window = Long.MAX_VALUE;
+        peerTrace.put(peer.id, Math.max(0, window));
         traceSweep(false);
     }
 
     private static boolean traceExpired(String peerId, long ts) {
-        Long theirs = peerTrace.get(peerId);
-        long cutoff = TracePolicy.stricter(ownCutoff(false), theirs == null ? 0 : theirs);
+        long cutoff = TracePolicy.stricter(ownCutoff(false), peerCutoff(peerId, System.currentTimeMillis()));
         return TracePolicy.expired(ts, cutoff);
     }
 
+    /**
+     * Sweeps when the oldest kept message reaches the end of the window (checked at least every 30 s).
+     * The peer's hint can arrive before the messages it applies to, so a fixed 30 s tick would leave
+     * short windows (and the debug window) late on the other phone.
+     */
     private static void traceLoop() {
         while (running) {
-            sleep(30_000);
+            long wait = 30_000;
+            try {
+                long window = ownWindow(false);
+                for (Long w : peerTrace.values()) if (w > 0 && w != Long.MAX_VALUE && (window == 0 || w < window)) window = w;
+                if (window > 0 && window != Long.MAX_VALUE) {
+                    long oldest = Long.MAX_VALUE;
+                    synchronized (history) {
+                        for (JSONObject ev : history) {
+                            long ts = ev.optLong("ts", 0);
+                            if (ts > 0 && ts < oldest) oldest = ts;
+                        }
+                    }
+                    if (oldest != Long.MAX_VALUE) {
+                        long due = oldest + window - System.currentTimeMillis();
+                        wait = Math.max(1_000, Math.min(30_000, due + 250));
+                    }
+                }
+            } catch (Exception ignored) {}
+            sleep(wait);
             try { traceSweep(false); } catch (Exception e) { Log.w(TAG, "trace " + e.getMessage()); }
         }
     }
@@ -314,8 +350,7 @@ public final class NexusEngine {
             while (it.hasNext()) {
                 JSONObject ev = it.next();
                 String peerId = ev.optString("peerId", "");
-                Long theirs = peerTrace.get(peerId);
-                long cutoff = TracePolicy.stricter(own, theirs == null ? 0 : theirs);
+                long cutoff = TracePolicy.stricter(own, peerCutoff(peerId, now));
                 if (cutoff == 0) continue;
                 if (TracePolicy.expired(ev.optLong("ts", 0), cutoff)) {
                     gone.add(ev);
@@ -330,13 +365,15 @@ public final class NexusEngine {
         }
         if (purgedIds.size() > 5000) purgedIds.clear();
         // Partials and resume notes older than the window go too, unless a transfer is using them.
-        if (own != 0 || !peerTrace.isEmpty()) {
-            long window = own == Long.MAX_VALUE ? 0 : own;
+        long partCutoff = own;
+        for (Long w : peerTrace.values()) partCutoff = TracePolicy.stricter(partCutoff, TracePolicy.cutoffFor(w, now));
+        if (partCutoff != 0) {
+            long window = partCutoff;
             File[] parts = partDir().listFiles();
             if (parts != null) for (File part : parts) {
                 String id = part.getName().replaceFirst("^nx-", "").replaceFirst("\\.meta$", "");
                 if (incoming.containsKey(id)) continue;
-                if (own == Long.MAX_VALUE || (window > 0 && part.lastModified() < window)) part.delete();
+                if (TracePolicy.expired(part.lastModified(), window)) part.delete();
             }
         }
         if (closing && "close".equals(traceMode)) {

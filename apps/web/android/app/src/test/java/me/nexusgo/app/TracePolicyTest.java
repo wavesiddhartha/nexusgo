@@ -42,4 +42,17 @@ public class TracePolicyTest {
         assertTrue(TracePolicy.expired(100, Long.MAX_VALUE));
         assertFalse(TracePolicy.expired(0, 200)); // no timestamp: keep
     }
+
+    @Test public void peerWindowIsADurationSoLaterMessagesExpireToo() {
+        long sentAt = 1_000_000;
+        long window = TracePolicy.window("1h", 10_000);
+        assertEquals(10_000, window);
+        long laterMessage = sentAt + 5_000; // sent after the hint arrived
+        assertFalse(TracePolicy.expired(laterMessage, TracePolicy.cutoffFor(window, sentAt)));
+        assertTrue(TracePolicy.expired(laterMessage, TracePolicy.cutoffFor(window, sentAt + 20_000)));
+        assertEquals(0, TracePolicy.cutoffFor(TracePolicy.window("off", 0), sentAt));
+        assertEquals(Long.MAX_VALUE, TracePolicy.cutoffFor(Long.MAX_VALUE, sentAt));
+        assertEquals(TracePolicy.HOUR, TracePolicy.window("1h", 0));
+        assertEquals(TracePolicy.DAY, TracePolicy.window("24h", 0));
+    }
 }

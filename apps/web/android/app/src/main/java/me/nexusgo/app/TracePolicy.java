@@ -19,6 +19,20 @@ final class TracePolicy {
         return 0;
     }
 
+    /** How long messages are kept, in ms. 0 = keep everything; Long.MAX_VALUE = nothing (close). */
+    static long window(String mode, long debugWindowMs) {
+        if ("1h".equals(mode)) return debugWindowMs > 0 ? debugWindowMs : HOUR;
+        if ("24h".equals(mode)) return debugWindowMs > 0 ? debugWindowMs : DAY;
+        return 0;
+    }
+
+    /** The cutoff time for a window duration, measured on this phone's clock. */
+    static long cutoffFor(long windowMs, long now) {
+        if (windowMs == Long.MAX_VALUE) return Long.MAX_VALUE;
+        if (windowMs <= 0) return 0;
+        return Math.max(1, now - windowMs);
+    }
+
     /** The stricter of two cutoffs: 0 is "keep", and a later time deletes more. */
     static long stricter(long a, long b) {
         if (a == Long.MAX_VALUE || b == Long.MAX_VALUE) return Long.MAX_VALUE;

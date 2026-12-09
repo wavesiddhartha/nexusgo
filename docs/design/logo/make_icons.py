@@ -1,34 +1,37 @@
-"""Builds every NexusGo icon from the one mark defined here (an N whose two ends are linked nodes).
+"""Builds every NexusGo icon from one mark (see marks.py; --mark A|B|C|D picks an option, default A).
 Writes: the SVG sources in this folder, Android vectors (adaptive foreground/background/monochrome,
-notification, splash), legacy launcher PNGs, splash PNGs, web icons and the in-app Logo component geometry.
+notification, splash), legacy launcher PNGs, splash PNGs, web icons and the in-app Logo component.
 Run from the repo root with Pillow available: python3 docs/design/logo/make_icons.py"""
-import os
+import os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import marks
+from render import glyph_mask
 from PIL import Image, ImageDraw
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(HERE + '/../../..')
 RES = ROOT + '/apps/web/android/app/src/main/res'
 INK, WHITE = '#0D0D0D', '#FFFFFF'
+PICK = sys.argv[sys.argv.index('--mark') + 1] if '--mark' in sys.argv else 'A'
+MARK = marks.MARKS[PICK]
 
-# ── The mark, on a 32 grid, centred on (16,16) ─────────────────────────────────────────────
-STROKE = 3.2          # N stroke, round caps and joins
-NODE_R, HOLE_R = 3.8, 1.6   # the two linked nodes (rings) at the ends of the N
-A, B, C, D = (10, 23), (10, 9), (22, 23), (22, 9)
-# The stroke stops inside each ring's body so the ring's hole stays open.
-A_END, D_END = (10, 19.4), (22, 12.6)
-STROKE_D = f'M{A_END[0]} {A_END[1]}V{B[1]}L{C[0]} {C[1]}V{D_END[1]}'
-def ring_d(c, r=NODE_R, h=HOLE_R):
-    x, y = c
-    return (f'M{x - r} {y}a{r} {r} 0 1 0 {2 * r} 0a{r} {r} 0 1 0 {-2 * r} 0z'
-            f'M{x - h} {y}a{h} {h} 0 1 0 {2 * h} 0a{h} {h} 0 1 0 {-2 * h} 0z')
-RINGS_D = ring_d(A) + ring_d(D)
+def svg_shapes(fg, cur=False):
+    """SVG elements for the mark. cur: use currentColor (in-app bare mode)."""
+    col = 'currentColor' if cur else fg
+    out = []
+    fills = [sh for sh in MARK if sh[0] in ('fill', 'hole')]
+    for sh in MARK:
+        if sh[0] == 'stroke':
+            out.append(f'<path d="{sh[1]}" fill="none" stroke="{col}" stroke-width="{sh[2]}" stroke-linecap="round" stroke-linejoin="round"/>')
+    if fills:
+        d = ''.join(sh[1] for sh in fills)
+        out.append(f'<path d="{d}" fill="{col}" fill-rule="evenodd"/>')
+    return ''.join(out)
 
 def svg_mark(badge=True, fg=WHITE, bg=INK, size=None):
     wh = f' width="{size}" height="{size}"' if size else ''
     disc = f'<circle cx="16" cy="16" r="16" fill="{bg}"/>' if badge else ''
-    return (f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"{wh}>{disc}'
-            f'<path d="{STROKE_D}" fill="none" stroke="{fg}" stroke-width="{STROKE}" stroke-linecap="round" stroke-linejoin="round"/>'
-            f'<path d="{RINGS_D}" fill="{fg}" fill-rule="evenodd"/></svg>\n')
+    return f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"{wh}>{disc}{svg_shapes(fg)}</svg>\n'
 
 def write(path, text): open(path, 'w').write(text)
 write(HERE + '/nexusgo-mark.svg', svg_mark(True))
@@ -40,9 +43,16 @@ write(HERE + '/nexusgo-lockup.svg',
 
 # ── Android vectors ────────────────────────────────────────────────────────────────────────
 def vec_paths(fg):
-    return (f'    <path android:pathData="{STROKE_D}" android:strokeColor="{fg}" android:strokeWidth="{STROKE}"\n'
-            f'        android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/>\n'
-            f'    <path android:pathData="{RINGS_D}" android:fillColor="{fg}" android:fillType="evenOdd"/>\n')
+    out = []
+    fills = [sh for sh in MARK if sh[0] in ('fill', 'hole')]
+    for sh in MARK:
+        if sh[0] == 'stroke':
+            out.append(f'    <path android:pathData="{sh[1]}" android:strokeColor="{fg}" android:strokeWidth="{sh[2]}"\n'
+                       f'        android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/>\n')
+    if fills:
+        d = ''.join(sh[1] for sh in fills)
+        out.append(f'    <path android:pathData="{d}" android:fillColor="{fg}" android:fillType="evenOdd"/>\n')
+    return ''.join(out)
 def vector(dp, viewport, body, comment):
     return ('<?xml version="1.0" encoding="utf-8"?>\n' f'<!-- {comment} -->\n'
             '<vector xmlns:android="http://schemas.android.com/apk/res/android"\n'
@@ -55,37 +65,27 @@ def placed(fg, scale, viewport=108, badge=None):
     disc = f'    <path android:pathData="M0,16a16,16 0 1,0 32,0a16,16 0 1,0 -32,0z" android:fillColor="{badge}"/>\n' if badge else ''
     return g + disc + inner + '  </group>\n'
 S = 2.4   # mark is ~19.6 x 21.6 of 32, so ~47 x 52 dp: inside the 66 dp adaptive safe zone
-SRC = 'NexusGo mark (original): an N whose ends are linked nodes. Source: docs/design/logo/make_icons.py'
+SRC = f'NexusGo mark (original), option {PICK}: {marks.NAMES[PICK]}. Source: docs/design/logo/make_icons.py'
 w = lambda p, t: write(f'{RES}/{p}', t)
 w('drawable/ic_launcher_foreground.xml', vector(108, 108, placed(WHITE, S), SRC))
 w('drawable/ic_launcher_background.xml', vector(108, 108, f'    <path android:pathData="M0,0h108v108h-108z" android:fillColor="{INK}"/>\n', 'Adaptive background: solid ink'))
 w('values/ic_launcher_background.xml', f'<?xml version="1.0" encoding="utf-8"?>\n<resources>\n    <color name="ic_launcher_background">{INK}</color>\n</resources>\n')
-w('drawable/ic_launcher_monochrome.xml', vector(108, 108, placed('#FF000000', S), 'Themed icon: the N with its two ring nodes'))
-w('drawable/ic_stat_nexus.xml', vector(24, 32, vec_paths('#FFFFFFFF'), 'Notification icon: the N with its two ring nodes'))
+w('drawable/ic_launcher_monochrome.xml', vector(108, 108, placed('#FF000000', S), 'Themed icon: the mark as a silhouette'))
+w('drawable/ic_stat_nexus.xml', vector(24, 32, vec_paths('#FFFFFFFF'), 'Notification icon: the mark'))
 w('drawable/splash_mark.xml', vector(108, 108, placed(WHITE, 1.75, badge=INK), 'Splash mark: the badge on the white splash background'))
 
 # ── Raster ─────────────────────────────────────────────────────────────────────────────────
-SS = 8
-def glyph_mask(px):
-    """The N + ring nodes as an 'L' mask on a px square (the 32 grid scaled to px)."""
-    s = px * SS / 32
-    m = Image.new('L', (px * SS, px * SS), 0); d = ImageDraw.Draw(m)
-    def dot(c, r, v): d.ellipse([(c[0] - r) * s, (c[1] - r) * s, (c[0] + r) * s, (c[1] + r) * s], fill=v)
-    def seg(p, q):
-        d.line([(p[0] * s, p[1] * s), (q[0] * s, q[1] * s)], fill=255, width=round(STROKE * s))
-        dot(p, STROKE / 2, 255); dot(q, STROKE / 2, 255)
-    seg(A_END, B); seg(B, C); seg(C, D_END)
-    for c in (A, D): dot(c, NODE_R, 255); dot(c, HOLE_R, 0)
-    return m.resize((px, px), Image.LANCZOS)
+def glyph(px):
+    return glyph_mask(MARK, px)
 def badge_img(px, bg=(13, 13, 13), fg=(255, 255, 255)):
-    k = px * SS
+    k = px * 8
     disc = Image.new('L', (k, k), 0); ImageDraw.Draw(disc).ellipse((0, 0, k - 1, k - 1), fill=255)
     disc = disc.resize((px, px), Image.LANCZOS)
     im = Image.new('RGBA', (px, px), (0, 0, 0, 0)); im.paste(Image.new('RGBA', (px, px), bg + (255,)), (0, 0), disc)
-    im.paste(Image.new('RGBA', (px, px), fg + (255,)), (0, 0), glyph_mask(px))
+    im.paste(Image.new('RGBA', (px, px), fg + (255,)), (0, 0), glyph(px))
     return im
 def mark_only(px, fg=(255, 255, 255)):
-    im = Image.new('RGBA', (px, px), (0, 0, 0, 0)); im.paste(Image.new('RGBA', (px, px), fg + (255,)), (0, 0), glyph_mask(px)); return im
+    im = Image.new('RGBA', (px, px), (0, 0, 0, 0)); im.paste(Image.new('RGBA', (px, px), fg + (255,)), (0, 0), glyph(px)); return im
 def field(size, shape):
     """Legacy launcher icon: ink field, white mark."""
     k = 4; S2 = size * k
@@ -111,16 +111,32 @@ fav = Image.new('RGBA', (96, 96), (0, 0, 0, 0)); fav.alpha_composite(badge_img(9
 fav.save(ROOT + '/apps/web/public/favicon.ico', sizes=[(16, 16), (32, 32), (48, 48)])
 
 # ── In-app component ──────────────────────────────────────────────────────────────────────
+def tsx_shapes():
+    lines = []
+    fills = [sh for sh in MARK if sh[0] in ('fill', 'hole')]
+    for sh in MARK:
+        if sh[0] == 'stroke':
+            lines.append(f'      <path d="{sh[1]}" fill="none" stroke={{bare ? \'currentColor\' : \'{WHITE}\'}} strokeWidth="{sh[2]}" strokeLinecap="round" strokeLinejoin="round" />')
+    if fills:
+        d = ''.join(sh[1] for sh in fills)
+        lines.append(f'      <path d="{d}" fill={{bare ? \'currentColor\' : \'{WHITE}\'}} fillRule="evenodd" />')
+    return '\n'.join(lines)
 write(ROOT + '/apps/web/src/components/lan/Logo.tsx',
-f'''/* Generated by docs/design/logo/make_icons.py: the NexusGo mark, an N whose ends are linked nodes. Do not edit by hand. */
+f'''/* Generated by docs/design/logo/make_icons.py: the NexusGo mark, option {PICK} ({marks.NAMES[PICK]}). Do not edit by hand. */
 export function NexusLogo({{ size = 30, className, label, bare }}: {{ size?: number; className?: string; label?: string; bare?: boolean }}) {{
   return (
-    <svg viewBox="0 0 32 32" width={{size}} height={{size}} className={{className}} role={{label ? 'img' : undefined}} aria-label={{label}} aria-hidden={{label ? undefined : true}}>
+    <svg viewBox="0 0 32 32" width={{size}} height={{size}} className={{className}} role={{label ? \'img\' : undefined}} aria-label={{label}} aria-hidden={{label ? undefined : true}}>
       {{!bare && <circle cx="16" cy="16" r="16" fill="{INK}" />}}
-      <path d="{STROKE_D}" fill="none" stroke={{bare ? 'currentColor' : '{WHITE}'}} strokeWidth="{STROKE}" strokeLinecap="round" strokeLinejoin="round" />
-      <path d="{RINGS_D}" fill={{bare ? 'currentColor' : '{WHITE}'}} fillRule="evenodd" />
+{tsx_shapes()}
     </svg>
   );
 }}
 ''')
-print('ok')
+# Every option as an SVG, so switching is one flag.
+os.makedirs(HERE + '/options', exist_ok=True)
+keep = MARK
+for k, m in marks.MARKS.items():
+    MARK = m
+    write(f'{HERE}/options/{k.lower()}-{marks.NAMES[k].lower().replace(" ", "-").replace(",", "")}.svg', svg_mark(True))
+MARK = keep
+print('ok option', PICK)

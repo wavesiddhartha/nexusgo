@@ -1,8 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Notification icon: the N with its two ring nodes -->
+<!-- Notification icon: the mark -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp" android:viewportWidth="32" android:viewportHeight="32">
-    <path android:pathData="M10 19.4V9L22 23V12.6" android:strokeColor="#FFFFFFFF" android:strokeWidth="3.2"
+    <path android:pathData="M10 22.5V9.5L22 22.5V9.5" android:strokeColor="#FFFFFFFF" android:strokeWidth="3.6"
         android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/>
-    <path android:pathData="M6.2 23a3.8 3.8 0 1 0 7.6 0a3.8 3.8 0 1 0 -7.6 0zM8.4 23a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0zM18.2 9a3.8 3.8 0 1 0 7.6 0a3.8 3.8 0 1 0 -7.6 0zM20.4 9a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0z" android:fillColor="#FFFFFFFF" android:fillType="evenOdd"/>
 </vector>

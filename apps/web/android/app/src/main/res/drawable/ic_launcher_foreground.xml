@@ -1,10 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- NexusGo mark (original): an N whose ends are linked nodes. Source: docs/design/logo/make_icons.py -->
+<!-- NexusGo mark (original), option A: One-stroke N. Source: docs/design/logo/make_icons.py -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
   <group android:translateX="15.6" android:translateY="15.6" android:scaleX="2.4" android:scaleY="2.4">
-    <path android:pathData="M10 19.4V9L22 23V12.6" android:strokeColor="#FFFFFF" android:strokeWidth="3.2"
+    <path android:pathData="M10 22.5V9.5L22 22.5V9.5" android:strokeColor="#FFFFFF" android:strokeWidth="3.6"
         android:strokeLineCap="round" android:strokeLineJoin="round" android:fillColor="#00000000"/>
-    <path android:pathData="M6.2 23a3.8 3.8 0 1 0 7.6 0a3.8 3.8 0 1 0 -7.6 0zM8.4 23a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0zM18.2 9a3.8 3.8 0 1 0 7.6 0a3.8 3.8 0 1 0 -7.6 0zM20.4 9a1.6 1.6 0 1 0 3.2 0a1.6 1.6 0 1 0 -3.2 0z" android:fillColor="#FFFFFF" android:fillType="evenOdd"/>
   </group>
 </vector>

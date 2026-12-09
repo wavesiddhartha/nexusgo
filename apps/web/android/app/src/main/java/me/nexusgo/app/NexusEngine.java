@@ -2216,7 +2216,7 @@ public final class NexusEngine {
         return ev;
     }
 
-    private static JSONObject cleanReply(JSONObject reply) {
+    static JSONObject cleanReply(JSONObject reply) {
         if (reply == null) return null;
         String id = reply.optString("id", "");
         if (!id.matches("[0-9a-zA-Z_-]{1,64}")) return null;

@@ -542,6 +542,8 @@ function FilterPills<T extends string>({ label, value, onChange, items, classNam
 }
 
 const PIN_KEY = 'nexus.pinned.v1';
+/** How far a bubble travels before letting go starts a reply. */
+const SWIPE_REPLY = 56;
 
 /** Hold to open a menu; a normal tap still works. */
 function useLongPress<T>(onHold: (item: T) => void) {
@@ -677,7 +679,7 @@ function ChatView({
       const node = scroller.current?.querySelector<HTMLElement>(`[data-msg="${CSS.escape(id)}"]`);
       if (!node) { toast('That message is no longer here'); return; }
       node.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      node.animate([{ opacity: 0.35 }, { opacity: 1 }], { duration: 700, easing: 'ease-out' });
+      node.animate([{ opacity: 1, transform: 'none' }, { opacity: 0.45, transform: 'scale(1.03)' }, { opacity: 1, transform: 'none' }, { opacity: 0.45, transform: 'scale(1.03)' }, { opacity: 1, transform: 'none' }], { duration: 1100, easing: 'ease-in-out', delay: 250 });
     };
     const index = shown.findIndex(item => item.id === id);
     if (index >= 0 && index < offset) { setLimit(shown.length - index + 10); requestAnimationFrame(() => requestAnimationFrame(reveal)); return; }
@@ -693,6 +695,22 @@ function ChatView({
   const hold = useRef(0);
   const held = useRef(false);
   const start = useRef<{ x: number; y: number } | null>(null);
+  // Swipe right on a bubble to reply. Moves only transform/opacity, straight on the node, no re-renders.
+  const swipe = useRef<{ el: HTMLElement; icon: HTMLElement | null; dx: number; on: boolean } | null>(null);
+  function swipeEnd(msg: LanMessage) {
+    const s = swipe.current;
+    swipe.current = null;
+    if (!s || !s.on) return;
+    held.current = true; // the click that follows a swipe is not a tap
+    s.el.style.transition = 'transform 180ms cubic-bezier(.2,.8,.2,1)';
+    s.el.style.transform = '';
+    if (s.icon) { s.icon.style.transition = 'opacity 180ms'; s.icon.style.opacity = '0'; }
+    if (s.dx >= SWIPE_REPLY && !selected && !msg.deleted) {
+      navigator.vibrate?.(10);
+      setReplyTo(msg);
+      window.setTimeout(() => inputRef.current?.focus(), 60);
+    }
+  }
   const lastCount = useRef(messages.length);
   const linked = peer.linked;
   const online = isOnline(peer);
@@ -891,7 +909,7 @@ function ChatView({
       </Sheet>
       <div className="relative min-h-0 flex-1">
       <ChatBg id={bg.id} />
-      <div ref={scroller} onScroll={onScroll} className="absolute inset-0 overflow-y-auto px-5 pb-4 pt-2">
+      <div ref={scroller} onScroll={onScroll} className="absolute inset-0 overflow-y-auto overflow-x-hidden px-5 pb-4 pt-2">
         {offset > 0 && (
           <div className="flex justify-center pb-2 pt-1">
             <button type="button" onClick={showEarlier} className="nx-btn nx-btn-secondary nx-btn-sm">Earlier messages</button>
@@ -937,6 +955,8 @@ function ChatView({
               <div className={`flex flex-col ${msg.mine ? 'items-end pl-14' : 'items-start pr-14'} ${selected && !msg.mine ? 'pl-9' : ''} ${joinsPrev ? 'mt-[3px]' : 'mt-3'} ${reactions.length ? 'pb-4' : ''}`}
                 style={{ background: isSel ? 'rgba(11,107,222,0.06)' : undefined, borderRadius: 12 }}>
                 <div className="relative max-w-full" data-bubble={msg.id} style={{ visibility: menu?.msg.id === msg.id ? 'hidden' : undefined }}>
+                  <span data-swipe-icon aria-hidden className="pointer-events-none absolute top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full"
+                    style={{ left: -44, opacity: 0, background: 'var(--fill)', color: 'var(--ink)' }}><Icon name="arrow-undo" size={16} /></span>
                   <button
                     type="button"
                     data-msg={msg.id}
@@ -944,17 +964,31 @@ function ChatView({
                     onPointerDown={event => {
                       held.current = false;
                       start.current = { x: event.clientX, y: event.clientY };
+                      const box = event.currentTarget.parentElement as HTMLElement;
+                      swipe.current = { el: box, icon: box.querySelector<HTMLElement>('[data-swipe-icon]'), dx: 0, on: false };
                       window.clearTimeout(hold.current);
                       hold.current = window.setTimeout(() => { held.current = true; navigator.vibrate?.(12); setMenu(msg); }, 420);
                     }}
                     onPointerMove={event => {
                       const s = start.current;
                       if (s && Math.hypot(event.clientX - s.x, event.clientY - s.y) > 10) window.clearTimeout(hold.current);
+                      const w = swipe.current;
+                      if (!s || !w || selected) return;
+                      const dx = event.clientX - s.x;
+                      const dy = event.clientY - s.y;
+                      if (!w.on && dx > 12 && dx > Math.abs(dy) * 1.5) { w.on = true; w.el.style.transition = 'none'; if (w.icon) w.icon.style.transition = 'none'; }
+                      if (!w.on) return;
+                      const d = Math.max(0, Math.min(dx, 96));
+                      const eased = d < SWIPE_REPLY ? d : SWIPE_REPLY + (d - SWIPE_REPLY) * 0.35;
+                      if (w.dx < SWIPE_REPLY && d >= SWIPE_REPLY) navigator.vibrate?.(6);
+                      w.dx = d;
+                      w.el.style.transform = `translate3d(${eased}px,0,0)`;
+                      if (w.icon) w.icon.style.opacity = String(Math.min(1, d / SWIPE_REPLY));
                     }}
-                    onPointerUp={() => window.clearTimeout(hold.current)}
-                    onPointerCancel={() => window.clearTimeout(hold.current)}
+                    onPointerUp={() => { window.clearTimeout(hold.current); swipeEnd(msg); }}
+                    onPointerCancel={() => { window.clearTimeout(hold.current); swipeEnd(msg); }}
                     onClick={() => tapBubble(msg)}
-                    className={`relative block select-none overflow-hidden text-left leading-[1.45] transition-opacity duration-150 active:opacity-70 ${isImage ? 'p-0' : jumbo ? 'overflow-visible px-0.5 py-0 text-[44px] leading-[1.15]' : 'px-4 py-2.5 text-[16px]'}`}
+                    className={`relative block touch-pan-y select-none overflow-hidden text-left leading-[1.45] transition-opacity duration-150 active:opacity-70 ${isImage ? 'p-0' : jumbo ? 'overflow-visible px-0.5 py-0 text-[44px] leading-[1.15]' : 'px-4 py-2.5 text-[16px]'}`}
                     style={{ background: isImage ? 'transparent' : bg, color: ink, border: edge, borderRadius: jumbo ? 0 : radius }}
                   >
                     {msg.reply && (

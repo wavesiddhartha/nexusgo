@@ -166,6 +166,8 @@ public final class NexusEngine {
         boolean sum;
         /** Hex SHA-256 of the received bytes once checked, for the smart-sync index. */
         String sha = "";
+        /** The raw stream socket carrying the bytes, so a newer stream for the same file can close a stale one. */
+        volatile Socket sock;
     }
 
     /** Checksum failed: the bytes that arrived are not the bytes that were sent. */
@@ -1758,7 +1760,14 @@ public final class NexusEngine {
         String id = safeId(msg.optString("id"));
         if (id.isEmpty()) return;
         Incoming stale = incoming.remove(id);
-        if (stale != null) closeIncoming(stale, false);
+        if (stale != null) {
+            closeIncoming(stale, false);
+            // A stream left over from before a drop may still be waiting on a dead socket: end it now, so its
+            // timeout can't later tear down the resumed transfer.
+            Socket old = stale.sock;
+            if (old != null) try { old.close(); } catch (Exception ignored) {}
+            holdWake(false);
+        }
         if (duplicate(msg.optString("id"))) {
             // Already saved. Tell the sender to skip straight to the end.
             JSONObject done = new JSONObject();
@@ -2157,6 +2166,7 @@ public final class NexusEngine {
             }
             Peer peer = peers.get(file.peerId);
             long at = head.optLong("offset", 0);
+            file.sock = socket;
             synchronized (file) {
                 if (file.out != null) { file.out.close(); file.out = null; }
                 if (at != file.have) {
@@ -2229,7 +2239,13 @@ public final class NexusEngine {
                         return;
                     }
                 }
+                if (incoming.get(id) != file) {
+                    // A newer begin replaced this transfer meanwhile. No 'K': the sender resumes and the newer one finishes.
+                    Log.w(TAG, "stream superseded " + id);
+                    return;
+                }
                 finishIncoming(peer, rawId);
+                if (!duplicate(rawId)) { Log.w(TAG, "not saved " + id); return; } // only ack what was really saved
                 try { socket.getOutputStream().write('K'); socket.getOutputStream().flush(); } catch (Exception ignored) {}
             } else {
                 Log.i(TAG, "stream paused " + file.have + "/" + file.size);
@@ -2245,7 +2261,7 @@ public final class NexusEngine {
     }
 
     private static void pauseOne(String id, Incoming file) {
-        if (incoming.remove(id) == null) return;
+        if (!incoming.remove(id, file)) return; // only this stream's own transfer, never a newer one for the same id
         closeIncoming(file, false);
         holdWake(false);
         if (pausedIn.contains(id)) return; // the paused card stays

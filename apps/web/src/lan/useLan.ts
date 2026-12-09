@@ -14,6 +14,8 @@ export interface LanPeer {
 }
 export interface LanShare { text?: string; items: { name: string; size: number; mime: string }[]; at?: number; uris?: string[] }
 
+export type TraceMode = 'off' | '1h' | '24h' | 'close';
+
 export interface LanEvent {
   type: string;
   share?: LanShare;
@@ -142,6 +144,8 @@ type NativeLan = {
   pendingShare(): Promise<{ share?: LanShare }>;
   sendShared(opts: { peerIds: string[]; uris?: string[] }): Promise<{ sent: { peerId: string; id: string; name: string; size: number; mime: string }[] }>;
   clearShare(): Promise<void>;
+  traceGet(): Promise<{ mode: TraceMode; debugMs: number }>;
+  traceSet(opts: { mode: TraceMode; debugMs?: number }): Promise<{ mode: TraceMode; debugMs: number }>;
   deleteMessage(opts: { peerId: string; id: string; everyone: boolean }): Promise<void>;
   clearChat(opts: { peerId: string }): Promise<void>;
   unblock(opts: { peerId: string }): Promise<void>;
@@ -194,6 +198,8 @@ export function useLan() {
 
   const apply = useCallback((ev: LanEvent) => {
     if (ev.type === 'history' && ev.messages) {
+      // Leaves no trace sends the whole history again after a purge, so what is gone stays gone.
+      if ((ev as LanEvent & { replace?: boolean }).replace) setMessages({});
       for (const item of ev.messages) apply(item);
       return;
     }
@@ -771,6 +777,18 @@ export function useLan() {
     return ids;
   };
   const clearShare = async () => { try { await nativeApi.current?.clearShare(); } catch { /* nothing waiting */ } };
+  const [trace, setTraceState] = useState<{ mode: TraceMode; debugMs: number }>({ mode: 'off', debugMs: 0 });
+  useEffect(() => {
+    let stop = false;
+    const load = () => { nativeApi.current?.traceGet().then(t => { if (!stop && t) setTraceState({ mode: t.mode, debugMs: t.debugMs || 0 }); }).catch(() => undefined); };
+    const timer = window.setTimeout(load, 800);
+    return () => { stop = true; window.clearTimeout(timer); };
+  }, [started]);
+  const setTrace = async (mode: TraceMode, debugMs = trace.debugMs) => {
+    const Native = nativeApi.current;
+    if (!Native) return;
+    try { const t = await Native.traceSet({ mode, debugMs }); setTraceState({ mode: t.mode, debugMs: t.debugMs || 0 }); } catch { /* keep what we had */ }
+  };
   const requestNotifications = async () => {
     if (demoRef.current) return;
     const { Capacitor } = await import('@capacitor/core');
@@ -847,7 +865,7 @@ export function useLan() {
   return {
     me, peers: peers.filter(peer => !blockedIds.includes(peer.id)), blockedPeers: peers.filter(peer => blockedIds.includes(peer.id)), blockedIds, messages, ready, started, demo, transfers, typing, nativeFiles,
     waiting: [...waiting, ...Object.values(nativeWaiting)],
-    rename, sendChat, pickFile, retryMessage, sendTyping, sendFile, cancelTransfer, pauseTransfer, resumeTransfer, sendReact, sendAbout, sendAvatar, sendReceipt, deleteMessage, undoDelete, openFile, editMessage, saveToDevice, clearChat, unblock, setMute, storage, clearCache, share,
+    rename, sendChat, pickFile, retryMessage, sendTyping, sendFile, cancelTransfer, pauseTransfer, resumeTransfer, sendReact, sendAbout, sendAvatar, sendReceipt, deleteMessage, undoDelete, openFile, editMessage, saveToDevice, clearChat, unblock, setMute, storage, clearCache, share, trace, setTrace,
     requestNotifications, eraseLocal, subscribe, watch, block, localNetworkAllowed, readClip, pendingShare, sendToMany, clearShare,
     settings, setSound, previewSound, setAlerts, setPeerAlerts, nudge, dismissAlert, isNative: () => native.current,
   };

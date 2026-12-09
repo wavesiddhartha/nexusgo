@@ -41,6 +41,7 @@ import java.util.Enumeration;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
@@ -216,13 +217,144 @@ public final class NexusEngine {
         executor.execute(NexusEngine::startTcp);
         executor.execute(NexusEngine::startUdp);
         executor.execute(NexusEngine::resumeQueued);
+        traceMode = prefs().getString("trace", "off");
+        traceDebugMs = prefs().getLong("traceDebug", 0);
+        // "On app close" also runs at the next launch, in case the app was killed before it could purge.
+        traceSweep(true);
+        executor.execute(NexusEngine::traceLoop);
         Log.i(TAG, "identity " + myName + " " + myId);
     }
 
-    static void setForeground(boolean value) { foreground = value; }
+    static void setForeground(boolean value) {
+        foreground = value;
+        if (!value && "close".equals(traceMode)) executor.execute(() -> traceSweep(true));
+    }
 
     static void setWatching(String peerId) {
         watching = peerId == null ? "" : peerId;
+    }
+
+    // ── Leaves no trace ──────────────────────────────────────────────────────────────────────
+    private static volatile String traceMode = "off";
+    private static volatile long traceDebugMs = 0;
+    /** The strictest cutoff each linked phone told us about (0 = none). */
+    private static final Map<String, Long> peerTrace = new ConcurrentHashMap<>();
+    /** Messages purged here, kept in memory so a phone that re-sends an old message can't bring it back. */
+    private static final Set<String> purgedIds = ConcurrentHashMap.newKeySet();
+
+    static JSObject traceState() {
+        JSObject o = new JSObject();
+        o.put("mode", traceMode);
+        o.put("debugMs", traceDebugMs);
+        return o;
+    }
+
+    static synchronized void setTrace(String mode, long debugMs) {
+        if (!TracePolicy.valid(mode)) mode = "off";
+        traceMode = mode;
+        traceDebugMs = Math.max(0, debugMs);
+        prefs().edit().putString("trace", mode).putLong("traceDebug", traceDebugMs).apply();
+        for (Peer peer : peers.values()) if (authed(peer)) sendTrace(peer);
+        traceSweep(false);
+        JSObject ev = new JSObject();
+        ev.put("type", "trace");
+        ev.put("mode", traceMode);
+        emit(ev);
+    }
+
+    /** The cutoff from this phone's own setting. */
+    private static long ownCutoff(boolean closing) {
+        if ("close".equals(traceMode)) return closing ? Long.MAX_VALUE : 0;
+        return TracePolicy.cutoff(traceMode, System.currentTimeMillis(), traceDebugMs);
+    }
+
+    private static void sendTrace(Peer peer) {
+        try {
+            JSONObject msg = new JSONObject();
+            msg.put("type", "trace");
+            msg.put("mode", traceMode);
+            // "close" only purges at close; while open there is nothing to tell yet.
+            msg.put("cutoff", "close".equals(traceMode) ? 0 : ownCutoff(false));
+            write(peer.link, msg);
+        } catch (Exception ignored) {}
+    }
+
+    private static void onTrace(Peer peer, JSONObject msg) {
+        long cutoff = msg.optLong("cutoff", 0);
+        if ("close".equals(msg.optString("mode")) && msg.optBoolean("closing", false)) cutoff = Long.MAX_VALUE;
+        peerTrace.put(peer.id, Math.max(0, cutoff));
+        traceSweep(false);
+    }
+
+    private static boolean traceExpired(String peerId, long ts) {
+        Long theirs = peerTrace.get(peerId);
+        long cutoff = TracePolicy.stricter(ownCutoff(false), theirs == null ? 0 : theirs);
+        return TracePolicy.expired(ts, cutoff);
+    }
+
+    private static void traceLoop() {
+        while (running) {
+            sleep(30_000);
+            try { traceSweep(false); } catch (Exception e) { Log.w(TAG, "trace " + e.getMessage()); }
+        }
+    }
+
+    /**
+     * Deletes what the strictest setting says is too old: history entries, the app's copy of received files,
+     * kept copies of sent files, and partial downloads. Extra copies the user made with "Save to device" are theirs and stay.
+     */
+    static void traceSweep(boolean closing) {
+        if (app == null) return;
+        long own = ownCutoff(closing);
+        long now = System.currentTimeMillis();
+        List<JSONObject> gone = new ArrayList<>();
+        boolean changed = false;
+        synchronized (history) {
+            Iterator<JSONObject> it = history.iterator();
+            while (it.hasNext()) {
+                JSONObject ev = it.next();
+                String peerId = ev.optString("peerId", "");
+                Long theirs = peerTrace.get(peerId);
+                long cutoff = TracePolicy.stricter(own, theirs == null ? 0 : theirs);
+                if (cutoff == 0) continue;
+                if (TracePolicy.expired(ev.optLong("ts", 0), cutoff)) {
+                    gone.add(ev);
+                    it.remove();
+                    changed = true;
+                }
+            }
+        }
+        for (JSONObject ev : gone) {
+            purgedIds.add(ev.optString("id"));
+            dropFile(HistoryOps.ownedFile(ev));
+        }
+        if (purgedIds.size() > 5000) purgedIds.clear();
+        // Partials and resume notes older than the window go too, unless a transfer is using them.
+        if (own != 0 || !peerTrace.isEmpty()) {
+            long window = own == Long.MAX_VALUE ? 0 : own;
+            File[] parts = partDir().listFiles();
+            if (parts != null) for (File part : parts) {
+                String id = part.getName().replaceFirst("^nx-", "").replaceFirst("\\.meta$", "");
+                if (incoming.containsKey(id)) continue;
+                if (own == Long.MAX_VALUE || (window > 0 && part.lastModified() < window)) part.delete();
+            }
+        }
+        if (closing && "close".equals(traceMode)) {
+            // Tell linked phones to drop their copies too. Offline phones hear it when they link again? No: close is
+            // announced only if the link is up; the next launch purges here again.
+            for (Peer peer : peers.values()) {
+                if (!authed(peer)) continue;
+                try { write(peer.link, new JSONObject().put("type", "trace").put("mode", "close").put("closing", true)); } catch (Exception ignored) {}
+            }
+        }
+        if (changed) {
+            saveHistory();
+            JSObject ev = new JSObject();
+            ev.put("type", "history");
+            ev.put("replace", true);
+            ev.put("messages", historyArray());
+            emit(ev);
+        }
     }
 
     static JSObject getState() {
@@ -1172,6 +1304,7 @@ public final class NexusEngine {
         Log.i(TAG, "linked " + link.peer.name);
         flush(link.peer);
         resendUnacked(link.peer);
+        sendTrace(link.peer);
         emitState();
     }
 
@@ -1179,6 +1312,7 @@ public final class NexusEngine {
         if (peer == null || isBlocked(peer.id)) return;
         try {
             String type = msg.optString("type");
+            if ("trace".equals(type)) { onTrace(peer, msg); return; }
             if ("rename".equals(type)) {
                 String previous = peer.name;
                 applyRev(peer, msg.optString("name"), msg.optInt("rev"), previous, peer.rev);
@@ -1244,6 +1378,11 @@ public final class NexusEngine {
                 return;
             }
             if ("chat".equals(type)) {
+                if (traceExpired(peer.id, msg.optLong("ts", System.currentTimeMillis()))) {
+                    // Older than the Leaves-no-trace window: acknowledge it so nobody resends, and don't keep it.
+                    write(peer.link, receiptJson(msg.optString("id"), "delivered"));
+                    return;
+                }
                 if (duplicate(msg.optString("id"))) {
                     write(peer.link, receiptJson(msg.optString("id"), "delivered"));
                     return;
@@ -2317,6 +2456,7 @@ public final class NexusEngine {
 
     private static boolean duplicate(String id) {
         if (id == null || id.isEmpty()) return false;
+        if (purgedIds.contains(id)) return true; // purged by Leaves no trace: a resend doesn't bring it back
         synchronized (history) {
             for (JSONObject ev : history) if (id.equals(ev.optString("id"))) return true;
         }

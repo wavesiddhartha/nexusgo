@@ -2,7 +2,7 @@
 
 import { lazy, memo, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { toast } from 'sonner';
-import { useLan, UNDO_MS, type LanMessage, type LanPeer, type LanReply, type LanSettings, type LanShare, type LanStorage, type LanTransfer } from '@/lan/useLan';
+import { useLan, UNDO_MS, type LanMessage, type LanPeer, type LanReply, type LanSettings, type LanShare, type LanStorage, type LanTransfer, type TraceMode } from '@/lan/useLan';
 import { NexusLogo } from '@/components/lan/Logo';
 import { Tapback, REACTIONS } from '@/components/lan/Tapback';
 import { reactionKey, loadRecent, saveRecent } from '@/components/lan/reactions';
@@ -223,6 +223,7 @@ function LanAppInner() {
         <div key={openPeer ? `chat:${openPeer.id}` : `tab:${tab}`} className={`flex min-h-0 flex-1 flex-col ${openPeer ? 'nx-screen-push' : 'nx-screen-fade'}`}>
         {openPeer ? (
           <ChatView
+            traceOn={lan.trace.mode !== 'off'}
             peer={openPeer}
             messages={lan.messages[openPeer.id] || []}
             typing={isTyping(lan.typing[openPeer.id], now) || lan.demo === 'typing'}
@@ -283,6 +284,8 @@ function LanAppInner() {
             peers={lan.peers}
             messages={lan.messages}
             onJump={openAt}
+            trace={lan.trace}
+            onTrace={mode => void lan.setTrace(mode)}
             blocked={lan.blockedIds.map(id => { const person = [...lan.blockedPeers, ...lan.peers].find(item => item.id === id); return { id, name: person?.name || `Phone ${id.slice(0, 4).toUpperCase()}`, avatar: person?.avatar }; })}
             onUnblock={id => void lan.unblock(id).then(() => toast('Unblocked')).catch(() => toast.error('Could not unblock'))}
             loadStorage={lan.storage}
@@ -681,8 +684,9 @@ function WifiPill({ ready, count }: { ready: boolean; count: number }) {
 
 function ChatView({
   peer, messages, typing, transfers, waiting, now, onBack, onSend, onTyping, onFile, onCancel, onPause, onResume, onDelete, onRetry, onReact, onOpenFile, onEdit, onSaveFile, onShareFile, onPick, myId, onBlock, jumpId, onJumped, onReadClip, onForward,
-  onNudge, nudgeWait, peerAlerts, onPeerAlerts,
+  onNudge, nudgeWait, peerAlerts, onPeerAlerts, traceOn,
 }: {
+  traceOn?: boolean;
   onEdit: (id: string, text: string) => void;
   onSaveFile: (id: string, quiet?: boolean) => Promise<unknown> | void;
   onShareFile: (id: string) => void;
@@ -965,6 +969,11 @@ function ChatView({
           <span className="nx-micro mt-1 flex items-center gap-1 truncate leading-none" style={{ color: typing || linked ? 'var(--ink)' : 'var(--ink-faint)' }} aria-live="polite">
             {linked && !typing && <span className="h-1.5 w-1.5 rounded-full" style={{ background: 'var(--online)' }} />}{status}
           </span>
+          {traceOn && (
+            <span className="mt-1 flex items-center gap-1 text-[11px] leading-none" style={{ color: 'var(--ink-faint)' }} aria-label="Leaves no trace is on">
+              <Icon name="time" size={11} />Leaves no trace
+            </span>
+          )}
         </button>
         <div className="flex items-center justify-self-end">
           <button type="button" aria-label="More" onClick={() => setPeerMenu('menu')}
@@ -1583,8 +1592,13 @@ function TransferCard({ transfer, now, onCancel, onPause, onResume, wide }: { tr
 
 /* ── You ────────────────────────────────────────────────────────────────── */
 
+const TRACE_CHOICES: [TraceMode, string][] = [['1h', 'After 1 hour'], ['24h', 'After 24 hours'], ['close', 'When the app closes']];
+function traceLabel(mode: TraceMode) {
+  return mode === '1h' ? '1 hour' : mode === '24h' ? '24 hours' : mode === 'close' ? 'On app close' : 'Off';
+}
+
 function ProfileView({
-  me, onRename, onOpen, onErase, settings, onSound, onPreviewSound, onAlerts, onAvatar, blocked, onUnblock, loadStorage, onClearCache, peers, messages, onJump,
+  me, onRename, onOpen, onErase, settings, onSound, onPreviewSound, onAlerts, onAvatar, blocked, onUnblock, loadStorage, onClearCache, peers, messages, onJump, trace, onTrace,
 }: {
   onAvatar: (key: string) => Promise<void>;
   settings: LanSettings | null;
@@ -1602,10 +1616,12 @@ function ProfileView({
   peers: LanPeer[];
   messages: Record<string, LanMessage[]>;
   onJump: (peerId: string, msgId: string) => void;
+  trace: { mode: TraceMode; debugMs: number };
+  onTrace: (mode: TraceMode) => void;
 }) {
   const [name, setName] = useState(me?.name || '');
   const [confirm, setConfirm] = useState(false);
-  const [sheet, setSheet] = useState<'sound' | 'name' | 'avatar' | 'blocked' | 'storage' | 'bg' | 'starred' | null>(null);
+  const [sheet, setSheet] = useState<'sound' | 'name' | 'avatar' | 'blocked' | 'storage' | 'bg' | 'starred' | 'trace' | null>(null);
   const chatBg = useChatBg();
   const [store, setStore] = useState<LanStorage | null>(null);
   const [version, setVersion] = useState('');
@@ -1654,6 +1670,7 @@ function ProfileView({
         <CardRow icon="people" label="Alerts off for" value={alertsOff ? (settings!.alertsOff.map(peerName).filter(Boolean).join(', ') || String(alertsOff)) : 'No one'} onClick={() => toast('Turn alerts off for someone in their chat menu')} last />
       </Card>
       <Card label="Privacy">
+        <CardRow icon="time" label="Leaves no trace" value={traceLabel(trace.mode)} onClick={() => setSheet('trace')} />
         <CardRow icon="ban" label="Blocked" value={blocked.length ? String(blocked.length) : 'None'} onClick={() => setSheet('blocked')} last />
       </Card>
       <Card label="Storage">
@@ -1696,6 +1713,24 @@ function ProfileView({
             </button>
           ))}
         </SheetGroup>
+      </Sheet>
+      <Sheet open={sheet === 'trace'} onClose={() => setSheet(null)} label="Leaves no trace">
+        <p className="pt-2 text-[20px]" style={SERIF}>Leaves no trace</p>
+        <p className="pt-2 text-[14px] leading-snug" style={{ color: 'var(--ink-soft)' }}>Messages and files older than the time you pick are deleted on both phones, including the app’s copies of files. Copies you saved yourself with “Save to device” stay.</p>
+        <div className="mt-3">
+          <CardToggle icon="time" label="Leaves no trace" on={trace.mode !== 'off'} onChange={on => void onTrace(on ? (trace.mode === 'off' ? '24h' : trace.mode) : 'off')} />
+        </div>
+        {trace.mode !== 'off' && (
+          <SheetGroup>
+            {TRACE_CHOICES.map(([mode, label], index) => (
+              <button key={mode} type="button" role="radio" aria-checked={trace.mode === mode} onClick={() => void onTrace(mode)}
+                className={`nx-row-label flex min-h-[52px] w-full items-center gap-3 px-0 text-left active:bg-[var(--fill)] ${index < TRACE_CHOICES.length - 1 ? 'border-b' : ''}`} style={{ borderColor: 'var(--line)', fontWeight: trace.mode === mode ? 600 : 400, color: 'var(--ink)' }}>
+                <span className="flex-1">{label}</span>
+                {trace.mode === mode && <Icon name="checkmark" size={20} />}
+              </button>
+            ))}
+          </SheetGroup>
+        )}
       </Sheet>
       <Sheet open={sheet === 'starred'} onClose={() => setSheet(null)} label="Starred">
         <p className="pt-2 text-[20px]" style={SERIF}>Starred</p>

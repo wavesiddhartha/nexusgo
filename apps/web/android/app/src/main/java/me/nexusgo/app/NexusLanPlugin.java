@@ -165,6 +165,23 @@ public class NexusLanPlugin extends Plugin {
     }
 
     @PluginMethod
+    public void traceGet(PluginCall call) {
+        call.resolve(NexusEngine.traceState());
+    }
+
+    @PluginMethod
+    public void traceSet(PluginCall call) {
+        NexusEngine.setTrace(call.getString("mode", "off"), (long) call.getData().optDouble("debugMs", 0));
+        call.resolve(NexusEngine.traceState());
+    }
+
+    @PluginMethod
+    public void traceSweep(PluginCall call) {
+        NexusEngine.traceSweep(call.getBoolean("closing", false));
+        call.resolve();
+    }
+
+    @PluginMethod
     public void getState(PluginCall call) {
         call.resolve(NexusEngine.getState());
     }

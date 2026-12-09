@@ -831,6 +831,9 @@ function ChatView({
   const [limit, setLimit] = useState(WINDOW);
   const offset = q ? 0 : Math.max(0, shown.length - limit);
   const visible = offset ? shown.slice(offset) : shown;
+  // Latest handlers for the memoised rows; refreshed every render so a row never calls a stale closure.
+  const rowActions = useRef<RowActions>(null as unknown as RowActions);
+  rowActions.current = { held, start, swipe, hold, chipHold, setMenu, swipeEnd, tapBubble, jumpTo, setViewer, onOpenFile, toggleReaction, onRetry, toggleSelect };
   const anchor = useRef<{ height: number; top: number } | null>(null);
   function showEarlier() {
     const node = scroller.current;
@@ -1031,114 +1034,17 @@ function ChatView({
           const previous = shown[offset + index - 1];
           const following = shown[offset + index + 1];
           const day = !previous || new Date(previous.ts).toDateString() !== new Date(msg.ts).toDateString();
-          const dayPill = day ? <DayPill ts={msg.ts} /> : null;
           if (msg.kind === 'system') {
+            const dayPill = day ? <DayPill ts={msg.ts} /> : null;
             return <div key={msg.id}>{dayPill}<p className="nx-micro my-3 text-center" style={{ color: 'var(--faint)' }}>{msg.text}</p></div>;
           }
           const joinsPrev = !!previous && !day && previous.kind !== 'system' && previous.mine === msg.mine && msg.ts - previous.ts < GROUP_MS;
           const joinsNext = !!following && following.kind !== 'system' && following.mine === msg.mine && following.ts - msg.ts < GROUP_MS
             && new Date(following.ts).toDateString() === new Date(msg.ts).toDateString();
-          const tail = !joinsNext;
-          const isImage = !!msg.file && msg.file.mime.startsWith('image/') && !!(msg.file.thumb || msg.file.href);
-          const isMedia = !!msg.file;
-          const jumbo = !msg.file && isEmojiOnly(msg.text || '');
-          // Mine: black with white text. Theirs: soft grey, no line. Round, tighter where bubbles join.
-          const solid = msg.mine && !msg.deleted && (!isMedia || !!msg.file?.mime.startsWith('audio/'));
-          const bg = msg.deleted || jumbo ? 'transparent' : solid ? 'var(--mine)' : 'var(--theirs)';
-          const ink = solid && !msg.deleted ? 'var(--mine-ink)' : 'var(--ink)';
-          const edge = msg.deleted ? '1px solid var(--line)' : 'none';
-          const R = 20, r = 6;
-          const radius = msg.mine
-            ? `${R}px ${joinsPrev ? r : R}px ${joinsNext ? r : R}px ${R}px`
-            : `${joinsPrev ? r : R}px ${R}px ${R}px ${joinsNext ? r : R}px`;
-          const starred = !msg.deleted && stars.has(msg.id);
-          const showMeta = tail || starred || (!!msg.edited && !msg.deleted);
-          const reactions = msg.reactions?.length && !msg.deleted ? groupReactionList(msg.reactions) : [];
-          const isSel = !!selected?.includes(msg.id);
           return (
-            <div key={msg.id} className="relative" onClick={selected ? () => toggleSelect(msg.id) : undefined}>
-              {dayPill}
-              {selected && (
-                <span className="absolute left-0 z-10 flex h-6 w-6 items-center justify-center rounded-full" aria-hidden
-                  style={{ bottom: showMeta ? 22 : 4, background: isSel ? 'var(--ink)' : 'var(--surface)', border: isSel ? 'none' : '1.5px solid var(--mute-fill)', color: 'var(--on-ink)' }}>
-                  {isSel && <Icon name="checkmark" size={16} />}
-                </span>
-              )}
-              <div className={`flex flex-col ${msg.mine ? 'items-end pl-14' : 'items-start pr-14'} ${selected && !msg.mine ? 'pl-9' : ''} ${joinsPrev ? 'mt-[3px]' : 'mt-3'} ${reactions.length ? 'pb-4' : ''}`}
-                style={{ background: isSel ? 'rgba(11,107,222,0.06)' : undefined, borderRadius: 12 }}>
-                <div className="relative max-w-full" data-bubble={msg.id} style={{ visibility: menu?.msg.id === msg.id ? 'hidden' : undefined }}>
-                  <span data-swipe-icon aria-hidden className="pointer-events-none absolute top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full"
-                    style={{ left: -44, opacity: 0, background: 'var(--fill)', color: 'var(--ink)' }}><Icon name="arrow-undo" size={16} /></span>
-                  <button
-                    type="button"
-                    data-msg={msg.id}
-                    onContextMenu={event => { event.preventDefault(); setMenu(msg); }}
-                    onPointerDown={event => {
-                      held.current = false;
-                      start.current = { x: event.clientX, y: event.clientY };
-                      const box = event.currentTarget.parentElement as HTMLElement;
-                      swipe.current = { el: box, icon: box.querySelector<HTMLElement>('[data-swipe-icon]'), dx: 0, on: false };
-                      window.clearTimeout(hold.current);
-                      hold.current = window.setTimeout(() => { held.current = true; navigator.vibrate?.(12); setMenu(msg); }, 420);
-                    }}
-                    onPointerMove={event => {
-                      const s = start.current;
-                      if (s && Math.hypot(event.clientX - s.x, event.clientY - s.y) > 10) window.clearTimeout(hold.current);
-                      const w = swipe.current;
-                      if (!s || !w || selected) return;
-                      const dx = event.clientX - s.x;
-                      const dy = event.clientY - s.y;
-                      if (!w.on && dx > 12 && dx > Math.abs(dy) * 1.5) { w.on = true; w.el.style.transition = 'none'; if (w.icon) w.icon.style.transition = 'none'; }
-                      if (!w.on) return;
-                      const d = Math.max(0, Math.min(dx, 96));
-                      const eased = d < SWIPE_REPLY ? d : SWIPE_REPLY + (d - SWIPE_REPLY) * 0.35;
-                      if (w.dx < SWIPE_REPLY && d >= SWIPE_REPLY) navigator.vibrate?.(6);
-                      w.dx = d;
-                      w.el.style.transform = `translate3d(${eased}px,0,0)`;
-                      if (w.icon) w.icon.style.opacity = String(Math.min(1, d / SWIPE_REPLY));
-                    }}
-                    onPointerUp={() => { window.clearTimeout(hold.current); swipeEnd(msg); }}
-                    onPointerCancel={() => { window.clearTimeout(hold.current); swipeEnd(msg); }}
-                    onClick={() => tapBubble(msg)}
-                    className={`relative block touch-pan-y select-none overflow-hidden text-left leading-[1.45] transition-opacity duration-150 active:opacity-70 ${isImage ? 'p-0' : jumbo ? 'overflow-visible px-0.5 py-0 text-[44px] leading-[1.15]' : 'px-4 py-2.5 text-[16px]'}`}
-                    style={{ background: isImage ? 'transparent' : bg, color: ink, border: edge, borderRadius: jumbo ? 0 : radius }}
-                  >
-                    {msg.reply && (
-                      <span role="link" tabIndex={0} onClick={event => { event.stopPropagation(); jumpTo(msg.reply!.id); }}
-                        className="mb-1.5 block max-w-[260px] py-0.5 pl-2.5 text-[16px] font-normal leading-snug"
-                        style={{ borderLeft: `2px solid ${solid ? 'var(--mine-soft)' : 'var(--ink)'}`, borderRadius: 2 }}>
-                        <span className="nx-micro block" style={{ color: solid ? 'var(--mine-ink)' : 'var(--ink)' }}>{msg.reply.from === myId ? 'You' : peer.name}</span>
-                        <span className="line-clamp-2 block" style={{ opacity: 0.8 }}>{msg.reply.text}</span>
-                      </span>
-                    )}
-                    {msg.deleted
-                      ? <span className="flex items-center gap-1.5 text-[15px] italic" style={{ color: '#8F8F8F' }}><Icon name="ban" size={16} />{msg.mine ? 'You deleted this message' : 'Message deleted'}</span>
-                      : msg.file
-                      ? (msg.file.mime.startsWith('audio/')
-                        ? <VoiceNote file={msg.file} mine={msg.mine} />
-                        : <FileBody file={msg.file} mine={msg.mine} solid={solid} onOpen={() => (msg.file && msg.file.mime.startsWith('image/') && imageSrc(msg.file) ? setViewer(msg) : onOpenFile(msg.id))} />)
-                      : <span className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]"><LinkText text={msg.text || ''} mine={msg.mine} /></span>}
-                  </button>
-                  
-                  {reactions.length > 0 && (
-                    <div className={`absolute -bottom-4 flex gap-1 ${msg.mine ? 'right-3' : 'left-3'}`} role="group" aria-label="Reactions">
-                      {reactions.map(item => (
-                        <button key={item.emoji} type="button" {...chipHold(msg)}
-                          onClick={event => { event.stopPropagation(); if (chipHold.clicked() && !selected) toggleReaction(msg, item.emoji); }}
-                          aria-label={`${item.emoji} ${item.who.map(w => (w === 'you' ? 'You' : peer.name)).join(' and ')}${item.mine ? ', tap to remove yours' : ''}`} aria-pressed={item.mine}
-                          className="nexus-pop nx-hit-y flex h-[26px] min-w-[36px] items-center justify-center gap-1 rounded-full px-2 text-[14px] leading-none"
-                          style={{ background: item.mine ? 'var(--chip-mine)' : 'var(--surface)', boxShadow: '0 0 0 2px var(--chat-bg, #fff)', border: `1px solid ${item.mine ? 'rgba(11,107,222,0.35)' : 'var(--line)'}` }}>
-                          <span>{item.emoji}</span>
-                          {item.count > 1 && <span className="text-[12px] font-semibold tabular-nums" style={{ color: item.mine ? 'var(--link)' : 'var(--ink)' }}>{item.count}</span>}
-                        </button>
-                      ))}
-                    </div>
-                  )}
-                </div>
-                {showMeta && <Meta msg={msg} starred={starred} lifted={reactions.length > 0} />}
-                {(msg.id === statusId || (msg.mine && msg.receipt === 'failed')) && <Status msg={msg} onRetry={msg.text ? () => onRetry(msg.id) : undefined} />}
-              </div>
-            </div>
+            <MessageRow key={msg.id} msg={msg} day={day} joinsPrev={joinsPrev} joinsNext={joinsNext} starred={stars.has(msg.id)}
+              hidden={menu?.msg.id === msg.id} selecting={!!selected} isSel={!!selected?.includes(msg.id)} isStatus={msg.id === statusId}
+              peerName={peer.name} myId={myId} a={rowActions} />
           );
         })}
         {typing && !q && (
@@ -1507,6 +1413,143 @@ function clockOf(ms: number) { const t = Math.round(ms / 1000); return `${Math.f
 function SectionLabel({ children }: { children: React.ReactNode }) {
   return <p className="nx-label px-5 pb-3 pt-7" style={{ color: 'var(--ink-faint)' }}>{children}</p>;
 }
+
+type RowActions = {
+  held: React.MutableRefObject<boolean>;
+  start: React.MutableRefObject<{ x: number; y: number } | null>;
+  swipe: React.MutableRefObject<{ el: HTMLElement; icon: HTMLElement | null; dx: number; on: boolean } | null>;
+  hold: React.MutableRefObject<number>;
+  chipHold: ReturnType<typeof useLongPress<LanMessage>>;
+  setMenu: (msg: LanMessage) => void;
+  swipeEnd: (msg: LanMessage) => void;
+  tapBubble: (msg: LanMessage) => void;
+  jumpTo: (id: string) => void;
+  setViewer: (msg: LanMessage) => void;
+  onOpenFile: (id: string) => void;
+  toggleReaction: (msg: LanMessage, emoji: string) => void;
+  onRetry: (id: string) => void;
+  toggleSelect: (id: string) => void;
+};
+
+/** One chat message. Memoised: typing, new transfers or a scroll no longer re-render every bubble.
+ *  Handlers come through a ref that is refreshed on every parent render, so memoising never serves a stale closure. */
+const MessageRow = memo(function MessageRow({ msg, day, joinsPrev, joinsNext, starred, hidden, selecting, isSel, isStatus, peerName, myId, a }: {
+  msg: LanMessage; day: boolean; joinsPrev: boolean; joinsNext: boolean; starred: boolean; hidden: boolean; selecting: boolean; isSel: boolean;
+  isStatus: boolean; peerName: string; myId: string; a: React.MutableRefObject<RowActions>;
+}) {
+  const { held, start, swipe, hold, chipHold } = a.current;
+  const setMenu = (m: LanMessage) => a.current.setMenu(m);
+  const swipeEnd = (m: LanMessage) => a.current.swipeEnd(m);
+  const tapBubble = (m: LanMessage) => a.current.tapBubble(m);
+  const jumpTo = (id: string) => a.current.jumpTo(id);
+  const setViewer = (m: LanMessage) => a.current.setViewer(m);
+  const onOpenFile = (id: string) => a.current.onOpenFile(id);
+  const toggleReaction = (m: LanMessage, emoji: string) => a.current.toggleReaction(m, emoji);
+  const onRetry = (id: string) => a.current.onRetry(id);
+  const toggleSelect = (id: string) => a.current.toggleSelect(id);
+  const dayPill = day ? <DayPill ts={msg.ts} /> : null;
+  const tail = !joinsNext;
+      const isImage = !!msg.file && msg.file.mime.startsWith('image/') && !!(msg.file.thumb || msg.file.href);
+    const isMedia = !!msg.file;
+    const jumbo = !msg.file && isEmojiOnly(msg.text || '');
+    // Mine: black with white text. Theirs: soft grey, no line. Round, tighter where bubbles join.
+    const solid = msg.mine && !msg.deleted && (!isMedia || !!msg.file?.mime.startsWith('audio/'));
+    const bg = msg.deleted || jumbo ? 'transparent' : solid ? 'var(--mine)' : 'var(--theirs)';
+    const ink = solid && !msg.deleted ? 'var(--mine-ink)' : 'var(--ink)';
+    const edge = msg.deleted ? '1px solid var(--line)' : 'none';
+    const R = 20, r = 6;
+    const radius = msg.mine
+      ? `${R}px ${joinsPrev ? r : R}px ${joinsNext ? r : R}px ${R}px`
+      : `${joinsPrev ? r : R}px ${R}px ${R}px ${joinsNext ? r : R}px`;
+    const showStar = starred && !msg.deleted;
+    const showMeta = tail || showStar || (!!msg.edited && !msg.deleted);
+    const reactions = msg.reactions?.length && !msg.deleted ? groupReactionList(msg.reactions) : [];
+    return (
+      <div key={msg.id} className="relative" onClick={selecting ? () => toggleSelect(msg.id) : undefined}>
+        {dayPill}
+        {selecting && (
+          <span className="absolute left-0 z-10 flex h-6 w-6 items-center justify-center rounded-full" aria-hidden
+            style={{ bottom: showMeta ? 22 : 4, background: isSel ? 'var(--ink)' : 'var(--surface)', border: isSel ? 'none' : '1.5px solid var(--mute-fill)', color: 'var(--on-ink)' }}>
+            {isSel && <Icon name="checkmark" size={16} />}
+          </span>
+        )}
+        <div className={`flex flex-col ${msg.mine ? 'items-end pl-14' : 'items-start pr-14'} ${selecting && !msg.mine ? 'pl-9' : ''} ${joinsPrev ? 'mt-[3px]' : 'mt-3'} ${reactions.length ? 'pb-4' : ''}`}
+          style={{ background: isSel ? 'rgba(11,107,222,0.06)' : undefined, borderRadius: 12 }}>
+          <div className="relative max-w-full" data-bubble={msg.id} style={{ visibility: hidden ? 'hidden' : undefined }}>
+            <span data-swipe-icon aria-hidden className="pointer-events-none absolute top-1/2 flex h-8 w-8 -translate-y-1/2 items-center justify-center rounded-full"
+              style={{ left: -44, opacity: 0, background: 'var(--fill)', color: 'var(--ink)' }}><Icon name="arrow-undo" size={16} /></span>
+            <button
+              type="button"
+              data-msg={msg.id}
+              onContextMenu={event => { event.preventDefault(); setMenu(msg); }}
+              onPointerDown={event => {
+                held.current = false;
+                start.current = { x: event.clientX, y: event.clientY };
+                const box = event.currentTarget.parentElement as HTMLElement;
+                swipe.current = { el: box, icon: box.querySelector<HTMLElement>('[data-swipe-icon]'), dx: 0, on: false };
+                window.clearTimeout(hold.current);
+                hold.current = window.setTimeout(() => { held.current = true; navigator.vibrate?.(12); setMenu(msg); }, 420);
+              }}
+              onPointerMove={event => {
+                const s = start.current;
+                if (s && Math.hypot(event.clientX - s.x, event.clientY - s.y) > 10) window.clearTimeout(hold.current);
+                const w = swipe.current;
+                if (!s || !w || selecting) return;
+                const dx = event.clientX - s.x;
+                const dy = event.clientY - s.y;
+                if (!w.on && dx > 12 && dx > Math.abs(dy) * 1.5) { w.on = true; w.el.style.transition = 'none'; if (w.icon) w.icon.style.transition = 'none'; }
+                if (!w.on) return;
+                const d = Math.max(0, Math.min(dx, 96));
+                const eased = d < SWIPE_REPLY ? d : SWIPE_REPLY + (d - SWIPE_REPLY) * 0.35;
+                if (w.dx < SWIPE_REPLY && d >= SWIPE_REPLY) navigator.vibrate?.(6);
+                w.dx = d;
+                w.el.style.transform = `translate3d(${eased}px,0,0)`;
+                if (w.icon) w.icon.style.opacity = String(Math.min(1, d / SWIPE_REPLY));
+              }}
+              onPointerUp={() => { window.clearTimeout(hold.current); swipeEnd(msg); }}
+              onPointerCancel={() => { window.clearTimeout(hold.current); swipeEnd(msg); }}
+              onClick={() => tapBubble(msg)}
+              className={`relative block touch-pan-y select-none overflow-hidden text-left leading-[1.45] transition-opacity duration-150 active:opacity-70 ${isImage ? 'p-0' : jumbo ? 'overflow-visible px-0.5 py-0 text-[44px] leading-[1.15]' : 'px-4 py-2.5 text-[16px]'}`}
+              style={{ background: isImage ? 'transparent' : bg, color: ink, border: edge, borderRadius: jumbo ? 0 : radius }}
+            >
+              {msg.reply && (
+                <span role="link" tabIndex={0} onClick={event => { event.stopPropagation(); jumpTo(msg.reply!.id); }}
+                  className="mb-1.5 block max-w-[260px] py-0.5 pl-2.5 text-[16px] font-normal leading-snug"
+                  style={{ borderLeft: `2px solid ${solid ? 'var(--mine-soft)' : 'var(--ink)'}`, borderRadius: 2 }}>
+                  <span className="nx-micro block" style={{ color: solid ? 'var(--mine-ink)' : 'var(--ink)' }}>{msg.reply.from === myId ? 'You' : peerName}</span>
+                  <span className="line-clamp-2 block" style={{ opacity: 0.8 }}>{msg.reply.text}</span>
+                </span>
+              )}
+              {msg.deleted
+                ? <span className="flex items-center gap-1.5 text-[15px] italic" style={{ color: '#8F8F8F' }}><Icon name="ban" size={16} />{msg.mine ? 'You deleted this message' : 'Message deleted'}</span>
+                : msg.file
+                ? (msg.file.mime.startsWith('audio/')
+                  ? <VoiceNote file={msg.file} mine={msg.mine} />
+                  : <FileBody file={msg.file} mine={msg.mine} solid={solid} onOpen={() => (msg.file && msg.file.mime.startsWith('image/') && imageSrc(msg.file) ? setViewer(msg) : onOpenFile(msg.id))} />)
+                : <span className="whitespace-pre-wrap break-words [overflow-wrap:anywhere]"><LinkText text={msg.text || ''} mine={msg.mine} /></span>}
+            </button>
+            
+            {reactions.length > 0 && (
+              <div className={`absolute -bottom-4 flex gap-1 ${msg.mine ? 'right-3' : 'left-3'}`} role="group" aria-label="Reactions">
+                {reactions.map(item => (
+                  <button key={item.emoji} type="button" {...chipHold(msg)}
+                    onClick={event => { event.stopPropagation(); if (chipHold.clicked() && !selecting) toggleReaction(msg, item.emoji); }}
+                    aria-label={`${item.emoji} ${item.who.map(w => (w === 'you' ? 'You' : peerName)).join(' and ')}${item.mine ? ', tap to remove yours' : ''}`} aria-pressed={item.mine}
+                    className="nexus-pop nx-hit-y flex h-[26px] min-w-[36px] items-center justify-center gap-1 rounded-full px-2 text-[14px] leading-none"
+                    style={{ background: item.mine ? 'var(--chip-mine)' : 'var(--surface)', boxShadow: '0 0 0 2px var(--chat-bg, #fff)', border: `1px solid ${item.mine ? 'rgba(11,107,222,0.35)' : 'var(--line)'}` }}>
+                    <span>{item.emoji}</span>
+                    {item.count > 1 && <span className="text-[12px] font-semibold tabular-nums" style={{ color: item.mine ? 'var(--link)' : 'var(--ink)' }}>{item.count}</span>}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+          {showMeta && <Meta msg={msg} starred={showStar} lifted={reactions.length > 0} />}
+          {(isStatus || (msg.mine && msg.receipt === 'failed')) && <Status msg={msg} onRetry={msg.text ? () => onRetry(msg.id) : undefined} />}
+        </div>
+      </div>
+    );
+});
 
 function TransferCard({ transfer, now, onCancel, onPause, onResume, wide }: { transfer: LanTransfer; now: number; onCancel: () => void; onPause?: () => void; onResume?: () => void; wide?: boolean }) {
   const pct = transfer.size ? Math.min(100, (transfer.sent / transfer.size) * 100) : 0;

@@ -2084,11 +2084,13 @@ function canOpenFile(file: NonNullable<LanMessage['file']>) { return !!(file.uri
 function FileBody({ file, mine, solid, onOpen }: { file: NonNullable<LanMessage['file']>; mine: boolean; solid: boolean; onOpen: () => void }) {
   const src = imageSrc(file);
   const canOpen = canOpenFile(file);
-  const detail = !mine && file.saved ? `${formatSize(file.size || 0)} · in ${file.saved}` : formatSize(file.size || 0);
+  const detail = file.skipped ? `${formatSize(file.size || 0)} · Already on device`
+    : !mine && file.saved ? `${formatSize(file.size || 0)} · in ${file.saved}` : formatSize(file.size || 0);
   if (src) {
     return (
-      <span className="block" onClick={event => { if (canOpen) { event.stopPropagation(); onOpen(); } }}>
+      <span className="relative block" onClick={event => { if (canOpen) { event.stopPropagation(); onOpen(); } }}>
         <img src={src} alt={file.name} decoding="async" loading="lazy" className="block max-h-72 min-h-[120px] w-full min-w-[190px] max-w-[260px] object-cover" style={{ background: 'var(--fill)' }} />
+        {file.skipped && <span className="nx-micro absolute bottom-2 left-2 rounded-full px-2 py-0.5" style={{ background: 'rgba(0,0,0,0.6)', color: '#fff' }}>Already on device</span>}
       </span>
     );
   }

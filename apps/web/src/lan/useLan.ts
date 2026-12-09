@@ -55,10 +55,13 @@ export interface LanEvent {
   edited?: boolean;
   editedAt?: number;
   readAt?: number;
+  /** Smart sync: the other phone already had these bytes, so nothing was transferred. */
+  skipped?: boolean;
+  sha?: string;
 }
 
 export interface LanFile {
-  name: string; mime: string; size?: number; ms?: number; href?: string; saved?: string; uri?: string; data?: string; thumb?: string;
+  name: string; mime: string; size?: number; ms?: number; href?: string; saved?: string; uri?: string; data?: string; thumb?: string; skipped?: boolean;
 }
 /** A quoted message. from is the quoted author's device id. */
 export interface LanReply { id: string; text: string; from: string }
@@ -377,6 +380,7 @@ export function useLan() {
           href: ev.href || localUrls.current[ev.id] || undefined,
           saved: ev.saved,
           uri: ev.uri,
+          skipped: ev.skipped || undefined,
           data: typeof ev.data === 'string' ? ev.data : undefined,
           thumb,
         } : undefined,

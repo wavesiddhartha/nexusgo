@@ -161,6 +161,8 @@ public final class NexusEngine {
         String token = "";
         /** Sender promised a SHA-256 trailer after the bytes; checked before the file is saved. */
         boolean sum;
+        /** Hex SHA-256 of the received bytes once checked, for the smart-sync index. */
+        String sha = "";
     }
 
     /** Checksum failed: the bytes that arrived are not the bytes that were sent. */
@@ -207,6 +209,8 @@ public final class NexusEngine {
         loadBlocked();
         loadHistory();
         loadOutbox();
+        hashes = new HashIndex(new File(app.getFilesDir(), "hashes.json"));
+        hashes.load();
         outQueue = OutQueue.fromJson(prefs().getString("outq", ""));
         channels();
         PowerManager pm = (PowerManager) app.getSystemService(Context.POWER_SERVICE);
@@ -222,6 +226,7 @@ public final class NexusEngine {
         // "On app close" also runs at the next launch, in case the app was killed before it could purge.
         traceSweep(true);
         executor.execute(NexusEngine::traceLoop);
+        new Thread(NexusEngine::indexLoop, "nexus-hash").start();
         Log.i(TAG, "identity " + myName + " " + myId);
     }
 
@@ -485,6 +490,7 @@ public final class NexusEngine {
         synchronized (outbox) { outbox.clear(); }
         sentCopies.clear();
         deleteTree(new File(app.getFilesDir(), "sent"));
+        if (hashes != null) { hashes.clear(); hashes.saveIfDirty(); }
         synchronized (incoming) {
             for (Incoming file : incoming.values()) closeIncoming(file, true);
             incoming.clear();
@@ -653,8 +659,12 @@ public final class NexusEngine {
         boolean picture = mime.startsWith("image/") || mime.startsWith("video/");
         String where = picture ? "Photos" : "Downloads";
         String clean = name == null || name.trim().isEmpty() ? "file" : name.replaceAll("[\\/]", "_");
-        try (InputStream in = "file".equals(source.getScheme()) ? new FileInputStream(new File(source.getPath())) : app.getContentResolver().openInputStream(source)) {
-            if (in == null) throw new java.io.FileNotFoundException("gone");
+        java.security.MessageDigest saveDigest = java.security.MessageDigest.getInstance("SHA-256");
+        String savedCopy = null;
+        long savedBytes = 0;
+        try (InputStream in0 = "file".equals(source.getScheme()) ? new FileInputStream(new File(source.getPath())) : app.getContentResolver().openInputStream(source)) {
+            if (in0 == null) throw new java.io.FileNotFoundException("gone");
+            InputStream in = new java.security.DigestInputStream(in0, saveDigest);
             if (Build.VERSION.SDK_INT >= 29) {
                 ContentValues values = new ContentValues();
                 values.put(MediaStore.MediaColumns.DISPLAY_NAME, clean);
@@ -677,7 +687,7 @@ public final class NexusEngine {
                     if (os == null) throw new java.io.IOException("Could not save to " + where);
                     byte[] buf = new byte[STREAM_BUF];
                     int n;
-                    while ((n = in.read(buf)) >= 0) os.write(buf, 0, n);
+                    while ((n = in.read(buf)) >= 0) { os.write(buf, 0, n); savedBytes += n; }
                 } catch (Exception e) {
                     app.getContentResolver().delete(dest, null, null);
                     throw e;
@@ -685,6 +695,7 @@ public final class NexusEngine {
                 values.clear();
                 values.put(MediaStore.MediaColumns.IS_PENDING, 0);
                 app.getContentResolver().update(dest, values, null, null);
+                savedCopy = dest.toString();
             } else {
                 File dir = app.getExternalFilesDir(picture ? android.os.Environment.DIRECTORY_PICTURES : android.os.Environment.DIRECTORY_DOWNLOADS);
                 if (dir == null) throw new java.io.IOException("Storage isn't available");
@@ -697,11 +708,17 @@ public final class NexusEngine {
                 try (OutputStream os = new FileOutputStream(target)) {
                     byte[] buf = new byte[STREAM_BUF];
                     int n;
-                    while ((n = in.read(buf)) >= 0) os.write(buf, 0, n);
+                    while ((n = in.read(buf)) >= 0) { os.write(buf, 0, n); savedBytes += n; }
                 }
+                savedCopy = Uri.fromFile(target).toString();
             }
         } catch (java.io.FileNotFoundException | SecurityException e) {
             throw new java.io.IOException("The copy in NexusGo was deleted, so there's nothing to save. Ask them to send it again.");
+        }
+        if (savedCopy != null) {
+            // Saved with NexusGo: part of the smart-sync index, so the same file sent again isn't re-downloaded.
+            hashes.put(savedCopy, HashIndex.hex(saveDigest.digest()), savedBytes, modifiedOf(Uri.parse(savedCopy)), clean, System.currentTimeMillis());
+            hashes.saveIfDirty();
         }
         JSObject ret = new JSObject();
         ret.put("where", where);
@@ -1517,6 +1534,11 @@ public final class NexusEngine {
                 holdWake(false);
                 return;
             }
+            if ("file-have".equals(type)) {
+                java.util.concurrent.CompletableFuture<Long> waiter = offsetWait.remove(msg.optString("id"));
+                if (waiter != null) waiter.complete(-3L);
+                return;
+            }
             if ("file-full".equals(type)) {
                 java.util.concurrent.CompletableFuture<Long> waiter = offsetWait.remove(msg.optString("id"));
                 if (waiter != null) waiter.complete(-2L);
@@ -1563,6 +1585,11 @@ public final class NexusEngine {
             write(peer.link, done);
             write(peer.link, receiptJson(msg.optString("id"), "delivered"));
             return;
+        }
+        String theirSha = msg.optString("sha", "");
+        if (HashIndex.validSha(theirSha) && msg.optLong("size") > 0) {
+            String local = localCopy(theirSha, msg.optLong("size"));
+            if (local != null) { answerHave(peer, msg, theirSha, local); return; }
         }
         long wantSize = msg.optLong("size");
         if (wantSize > 0) {
@@ -1715,6 +1742,11 @@ public final class NexusEngine {
             ev.put("ms", file.ms);
             ev.put("saved", saved);
             ev.put("uri", savedAt[1]);
+            if (!file.sha.isEmpty()) {
+                ev.put("sha", file.sha);
+                hashes.put(savedAt[1], file.sha, file.size > 0 ? file.size : file.file.length(), modifiedOf(Uri.parse(savedAt[1])), file.name, System.currentTimeMillis());
+                hashes.saveIfDirty();
+            }
             if (thumb != null) ev.put("thumb", thumb);
             if (audio != null) ev.put("data", audio);
             ev.put("mine", false);
@@ -1989,7 +2021,9 @@ public final class NexusEngine {
                         if (n < 0) break;
                         got += n;
                     }
-                    if (got < 32 || !java.security.MessageDigest.isEqual(theirs, digest.digest())) {
+                    byte[] mine = digest.digest();
+                    if (got == 32) file.sha = HashIndex.hex(mine);
+                    if (got < 32 || !java.security.MessageDigest.isEqual(theirs, mine)) {
                         Log.w(TAG, "checksum mismatch " + id);
                         incoming.remove(id);
                         closeIncoming(file, true);
@@ -2298,6 +2332,8 @@ public final class NexusEngine {
         begin.put("stream", true);
         begin.put("sum", true);
         begin.put("token", token);
+        String sha = shaFor(uri, size, id);
+        if (sha != null) begin.put("sha", sha); // older phones ignore it and take the bytes as before
         long have;
         try {
             write(peer.link, begin);
@@ -2306,9 +2342,11 @@ public final class NexusEngine {
             offsetWait.remove(id);
         }
         if (have == -2) throw new NoRoom();
+        if (have == -3) { recordSkipped(peerId, id, uri, name, mime, size, sha); return; }
         have = OutQueue.resumeFrom(have, size);
         outSent.put(id, have);
         holdWake(true);
+        String streamedSha = null;
         Socket socket = new Socket();
         try {
             socket.setSendBufferSize(STREAM_BUF);
@@ -2350,7 +2388,9 @@ public final class NexusEngine {
                     }
                 }
                 if (sent != size) throw new java.io.IOException("Source ended early");
-                os.write(digest.digest());
+                byte[] whole = digest.digest();
+                streamedSha = HashIndex.hex(whole);
+                os.write(whole);
             }
             os.flush();
             emitProgress(peerId, id, name, sent, size, true);
@@ -2387,10 +2427,174 @@ public final class NexusEngine {
         ev.put("seen", true);
         ev.put("uri", uri.toString());
         ev.put("ts", System.currentTimeMillis());
+        String done = streamedSha != null ? streamedSha : sha;
+        if (done != null) {
+            ev.put("sha", done);
+            hashes.put(uri.toString(), done, size, modifiedOf(uri), name, System.currentTimeMillis());
+            hashes.saveIfDirty();
+        }
         String thumb = thumbnailUri(uri, mime);
         if (thumb != null) ev.put("thumb", thumb);
         record(ev);
         emit(ev);
+    }
+
+    // ---- Smart sync ----
+
+    static HashIndex hashes = new HashIndex(null);
+    /** Skips and bytes they saved, for the data-saved counter. */
+    static final java.util.concurrent.atomic.AtomicLong skippedBytes = new java.util.concurrent.atomic.AtomicLong();
+
+    private static long modifiedOf(Uri uri) {
+        try {
+            if ("file".equals(uri.getScheme())) return new File(uri.getPath()).lastModified();
+            try (android.database.Cursor c = app.getContentResolver().query(uri, new String[] { MediaStore.MediaColumns.DATE_MODIFIED }, null, null, null)) {
+                if (c != null && c.moveToFirst() && !c.isNull(0)) return c.getLong(0);
+            }
+        } catch (Exception ignored) {}
+        return 0;
+    }
+
+    /** Size of a copy, or -1 when it's gone or unreadable. */
+    private static long sizeOfUri(Uri uri) {
+        try {
+            if ("file".equals(uri.getScheme())) { File f = new File(uri.getPath()); return f.isFile() ? f.length() : -1; }
+            try (android.database.Cursor c = app.getContentResolver().query(uri, new String[] { android.provider.OpenableColumns.SIZE }, null, null, null)) {
+                if (c != null && c.moveToFirst() && !c.isNull(0)) return c.getLong(0);
+            }
+        } catch (Exception ignored) {}
+        return -1;
+    }
+
+    private static InputStream openUri(Uri uri) throws Exception {
+        return "file".equals(uri.getScheme()) ? new FileInputStream(new File(uri.getPath())) : app.getContentResolver().openInputStream(uri);
+    }
+
+    /** The SHA-256 to offer before sending: cached, or computed now for files up to PREHASH_MAX. */
+    private static String shaFor(Uri uri, long size, String id) {
+        if (size <= 0) return null; // nothing to save on an empty file, and its bytes say nothing about which file it is
+        long modified = modifiedOf(uri);
+        String cached = hashes.cached(uri.toString(), size, modified);
+        if (cached != null) return cached;
+        if (size > HashIndex.PREHASH_MAX) return null; // hashed while it streams, so the next send can skip
+        try (InputStream in = openUri(uri)) {
+            if (in == null) return null;
+            String sha = HashIndex.sha256(in, () -> cancelledOut.contains(id) || pausedOut.contains(id));
+            if (sha != null) { hashes.put(uri.toString(), sha, size, modified, "", System.currentTimeMillis()); hashes.saveIfDirty(); }
+            return sha;
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** A copy of these bytes this phone still has, checked on disk; stale index entries are dropped. */
+    private static String localCopy(String sha, long size) {
+        for (HashIndex.Entry e : hashes.find(sha, size)) {
+            Uri u = Uri.parse(e.uri);
+            long now = sizeOfUri(u);
+            long mod = modifiedOf(u);
+            if (now == size && (e.modified <= 0 || mod <= 0 || mod == e.modified)) return e.uri;
+            hashes.remove(e.uri);
+        }
+        hashes.saveIfDirty();
+        return null;
+    }
+
+    private static void answerHave(Peer peer, JSONObject msg, String sha, String local) throws Exception {
+        String rawId = msg.optString("id");
+        JSONObject have = new JSONObject();
+        have.put("type", "file-have");
+        have.put("id", rawId);
+        write(peer.link, have);
+        if (duplicate(rawId)) return;
+        boolean here = seenHere(peer);
+        JSObject ev = new JSObject();
+        ev.put("type", "file");
+        ev.put("peerId", peer.id);
+        ev.put("id", rawId);
+        ev.put("name", msg.optString("name", "file"));
+        ev.put("mime", msg.optString("mime", "application/octet-stream"));
+        ev.put("size", msg.optLong("size"));
+        ev.put("ms", msg.optLong("ms"));
+        ev.put("uri", local);
+        ev.put("sha", sha);
+        ev.put("skipped", true);
+        ev.put("mine", false);
+        ev.put("seen", here);
+        ev.put("ts", System.currentTimeMillis());
+        String thumb = thumbnailUri(Uri.parse(local), msg.optString("mime", ""));
+        if (thumb != null) ev.put("thumb", thumb);
+        record(ev);
+        emit(ev);
+        skippedBytes.addAndGet(Math.max(0, msg.optLong("size")));
+        onSkipped(msg.optLong("size"));
+        write(peer.link, receiptJson(rawId, here ? "read" : "delivered"));
+    }
+
+    private static void recordSkipped(String peerId, String id, Uri uri, String name, String mime, long size, String sha) {
+        JSObject ev = new JSObject();
+        ev.put("type", "file");
+        ev.put("peerId", peerId);
+        ev.put("id", id);
+        ev.put("name", name);
+        ev.put("mime", mime);
+        ev.put("size", size);
+        ev.put("ms", 0);
+        ev.put("mine", true);
+        ev.put("receipt", "delivered");
+        ev.put("seen", true);
+        ev.put("skipped", true);
+        ev.put("uri", uri.toString());
+        if (sha != null) ev.put("sha", sha);
+        ev.put("ts", System.currentTimeMillis());
+        String thumb = thumbnailUri(uri, mime);
+        if (thumb != null) ev.put("thumb", thumb);
+        record(ev);
+        emit(ev); // the file event also clears the transfer card; no progress after it
+        skippedBytes.addAndGet(Math.max(0, size));
+        onSkipped(size);
+    }
+
+    /** Hook for the data-saved counter. */
+    private static void onSkipped(long bytes) {}
+
+    /**
+     * Background indexer: hashes files in history that came in before smart sync (or whose hash was never kept),
+     * one at a time with pauses, never the whole gallery. Stops when the app stops.
+     */
+    private static void indexLoop() {
+        try { Thread.sleep(20_000); } catch (InterruptedException e) { return; }
+        android.os.Process.setThreadPriority(android.os.Process.THREAD_PRIORITY_BACKGROUND);
+        while (running) {
+            List<JSONObject> todo = new ArrayList<>();
+            synchronized (history) {
+                for (JSONObject ev : history) {
+                    if (!"file".equals(ev.optString("type")) || ev.optBoolean("deleted")) continue;
+                    String u = ev.optString("uri", "");
+                    if (u.isEmpty() || hashes.has(u)) continue;
+                    todo.add(ev);
+                    if (todo.size() >= 20) break;
+                }
+            }
+            int done = 0;
+            for (JSONObject ev : todo) {
+                if (!running) return;
+                if (runningOut.size() > 0 || !incoming.isEmpty()) break; // never compete with a transfer
+                Uri u = Uri.parse(ev.optString("uri"));
+                long size = sizeOfUri(u);
+                if (size < 0 || size > (4L << 30)) { hashes.put(u.toString(), "0".repeat(64), Math.max(0, size), -1, "unreadable", 0); continue; }
+                try (InputStream in = openUri(u)) {
+                    if (in == null) continue;
+                    String sha = HashIndex.sha256(in, () -> !running || runningOut.size() > 0 || !incoming.isEmpty());
+                    if (sha != null) { hashes.put(u.toString(), sha, size, modifiedOf(u), ev.optString("name"), System.currentTimeMillis()); done++; }
+                } catch (Exception e) {
+                    hashes.put(u.toString(), "0".repeat(64), 0, -1, "unreadable", 0); // don't retry it every round
+                }
+                try { Thread.sleep(200); } catch (InterruptedException e) { return; }
+            }
+            hashes.saveIfDirty();
+            try { Thread.sleep(done > 0 ? 5_000 : 60_000); } catch (InterruptedException e) { return; }
+        }
     }
 
     private static String thumbnailUri(Uri uri, String mime) {

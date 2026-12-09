@@ -5,6 +5,7 @@ import type { PluginListenerHandle } from '@capacitor/core';
 import { demoPack } from '@/lan/demo';
 import { applyDelete, withReaction } from '@/lan/model';
 import type { DropState } from '@/components/lan/GuestDrop';
+import type { HotspotState } from '@/components/lan/HotspotSheet';
 
 export interface LanMe {
   id: string; name: string; about?: string; avatar?: string; host: string; port: number; rev?: number;
@@ -151,6 +152,9 @@ type NativeLan = {
   dropPick(): Promise<{ cancelled?: boolean; name?: string; size?: number; mime?: string }>;
   dropStop(): Promise<void>;
   dropStatus(): Promise<DropState>;
+  hotspotStart(): Promise<HotspotState>;
+  hotspotStop(): Promise<HotspotState>;
+  hotspotStatus(): Promise<HotspotState>;
   deleteMessage(opts: { peerId: string; id: string; everyone: boolean }): Promise<void>;
   clearChat(opts: { peerId: string }): Promise<void>;
   unblock(opts: { peerId: string }): Promise<void>;
@@ -206,6 +210,10 @@ export function useLan() {
       // Leaves no trace sends the whole history again after a purge, so what is gone stays gone.
       if ((ev as LanEvent & { replace?: boolean }).replace) setMessages({});
       for (const item of ev.messages) apply(item);
+      return;
+    }
+    if (ev.type === 'hotspot') {
+      setHotspot(ev as unknown as HotspotState);
       return;
     }
     if (ev.type === 'drop') {
@@ -790,6 +798,17 @@ export function useLan() {
   const clearShare = async () => { try { await nativeApi.current?.clearShare(); } catch { /* nothing waiting */ } };
   const [trace, setTraceState] = useState<{ mode: TraceMode; debugMs: number }>({ mode: 'off', debugMs: 0 });
   const [drop, setDrop] = useState<DropState | null>(null);
+  const [hotspot, setHotspot] = useState<HotspotState>({ state: 'off' });
+  useEffect(() => {
+    const t = window.setTimeout(() => { nativeApi.current?.hotspotStatus?.().then(h => { if (h) setHotspot(h); }).catch(() => undefined); }, 900);
+    return () => window.clearTimeout(t);
+  }, []);
+  const setHotspotOn = useCallback(async (on: boolean) => {
+    const api = nativeApi.current;
+    if (!api?.hotspotStart) { setHotspot({ state: 'failed', message: 'Hotspot mode needs the Android app.' }); return; }
+    setHotspot(prev => ({ ...prev, state: on ? 'starting' : prev.state, message: '' }));
+    try { setHotspot(await (on ? api.hotspotStart() : api.hotspotStop!())); } catch (err) { setHotspot({ state: 'failed', message: err instanceof Error ? err.message : 'Couldn’t change the hotspot.' }); }
+  }, []);
   const dropStart = useCallback(async (opts: { id?: string }) => {
     if (!nativeApi.current?.dropStart) { setDrop({ active: false, error: 'Guest drop needs the Android app.' }); return; }
     try { setDrop(await nativeApi.current.dropStart(opts)); } catch (err) { setDrop({ active: false, error: err instanceof Error ? err.message.replace(/^"|"$/g, '') : 'Could not start the guest drop.' }); }
@@ -894,6 +913,7 @@ export function useLan() {
     me, peers: peers.filter(peer => !blockedIds.includes(peer.id)), blockedPeers: peers.filter(peer => blockedIds.includes(peer.id)), blockedIds, messages, ready, started, demo, transfers, typing, nativeFiles,
     waiting: [...waiting, ...Object.values(nativeWaiting)],
     drop, setDrop, dropStart, dropPickAndStart, dropClose,
+    hotspot, setHotspotOn,
     rename, sendChat, pickFile, retryMessage, sendTyping, sendFile, cancelTransfer, pauseTransfer, resumeTransfer, sendReact, sendAbout, sendAvatar, sendReceipt, deleteMessage, undoDelete, openFile, editMessage, saveToDevice, clearChat, unblock, setMute, storage, clearCache, share, trace, setTrace,
     requestNotifications, eraseLocal, subscribe, watch, block, localNetworkAllowed, readClip, pendingShare, sendToMany, clearShare,
     settings, setSound, previewSound, setAlerts, setPeerAlerts, nudge, dismissAlert, isNative: () => native.current,

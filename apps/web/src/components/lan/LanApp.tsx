@@ -18,6 +18,7 @@ import { useChatBg, BACKGROUNDS, type BgId } from '@/lan/chatbg';
 import { useStars } from '@/lan/starred';
 import { SendTo } from '@/components/lan/SendTo';
 import { GuestDropSheet } from '@/components/lan/GuestDrop';
+import { HotspotSheet, type HotspotState } from '@/components/lan/HotspotSheet';
 import { ChatBg, ChatBgPicker } from '@/components/lan/ChatBg';
 import { AstryxRoot, Sheet, SheetAction, SheetGroup, warmSheets } from '@/components/lan/Sheet';
 import { CONTACT } from '@/legal/copy';
@@ -288,6 +289,8 @@ function LanAppInner() {
             onJump={openAt}
             trace={lan.trace}
             onTrace={mode => void lan.setTrace(mode)}
+            hotspot={lan.hotspot}
+            onHotspot={on => void lan.setHotspotOn(on)}
             blocked={lan.blockedIds.map(id => { const person = [...lan.blockedPeers, ...lan.peers].find(item => item.id === id); return { id, name: person?.name || `Phone ${id.slice(0, 4).toUpperCase()}`, avatar: person?.avatar }; })}
             onUnblock={id => void lan.unblock(id).then(() => toast('Unblocked')).catch(() => toast.error('Could not unblock'))}
             loadStorage={lan.storage}
@@ -1606,7 +1609,7 @@ function traceLabel(mode: TraceMode) {
 }
 
 function ProfileView({
-  me, onRename, onOpen, onErase, settings, onSound, onPreviewSound, onAlerts, onAvatar, blocked, onUnblock, loadStorage, onClearCache, peers, messages, onJump, trace, onTrace,
+  me, onRename, onOpen, onErase, settings, onSound, onPreviewSound, onAlerts, onAvatar, blocked, onUnblock, loadStorage, onClearCache, peers, messages, onJump, trace, onTrace, hotspot, onHotspot,
 }: {
   onAvatar: (key: string) => Promise<void>;
   settings: LanSettings | null;
@@ -1626,10 +1629,12 @@ function ProfileView({
   onJump: (peerId: string, msgId: string) => void;
   trace: { mode: TraceMode; debugMs: number };
   onTrace: (mode: TraceMode) => void;
+  hotspot: HotspotState;
+  onHotspot: (on: boolean) => void;
 }) {
   const [name, setName] = useState(me?.name || '');
   const [confirm, setConfirm] = useState(false);
-  const [sheet, setSheet] = useState<'sound' | 'name' | 'avatar' | 'blocked' | 'storage' | 'bg' | 'starred' | 'trace' | null>(null);
+  const [sheet, setSheet] = useState<'sound' | 'name' | 'avatar' | 'blocked' | 'storage' | 'bg' | 'starred' | 'trace' | 'hotspot' | null>(null);
   const chatBg = useChatBg();
   const [store, setStore] = useState<LanStorage | null>(null);
   const [version, setVersion] = useState('');
@@ -1679,6 +1684,7 @@ function ProfileView({
       </Card>
       <Card label="Privacy">
         <CardRow icon="time" label="Leaves no trace" value={traceLabel(trace.mode)} onClick={() => setSheet('trace')} />
+        <CardRow icon="wifi" label="Hotspot mode" value={hotspot.state === 'on' ? 'On' : hotspot.state === 'starting' ? 'Starting…' : 'Off'} onClick={() => setSheet('hotspot')} />
         <CardRow icon="ban" label="Blocked" value={blocked.length ? String(blocked.length) : 'None'} onClick={() => setSheet('blocked')} last />
       </Card>
       <Card label="Storage">
@@ -1722,6 +1728,7 @@ function ProfileView({
           ))}
         </SheetGroup>
       </Sheet>
+      <HotspotSheet open={sheet === 'hotspot'} hotspot={hotspot} onClose={() => setSheet(null)} onToggle={on => void onHotspot(on)} />
       <Sheet open={sheet === 'trace'} onClose={() => setSheet(null)} label="Leaves no trace">
         <p className="pt-2 text-[20px]" style={SERIF}>Leaves no trace</p>
         <p className="pt-2 text-[14px] leading-snug" style={{ color: 'var(--ink-soft)' }}>Messages and files older than the time you pick are deleted on both phones, including the app’s copies of files. Copies you saved yourself with “Save to device” stay.</p>

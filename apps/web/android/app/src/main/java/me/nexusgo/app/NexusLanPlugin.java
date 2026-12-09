@@ -274,6 +274,54 @@ public class NexusLanPlugin extends Plugin {
         return new String[] { name, mime, String.valueOf(size) };
     }
 
+    // ── Zero Wi-Fi hotspot mode ────────────────────────────────────────────────────────────────
+    private PluginCall hotspotPending;
+
+    @PluginMethod
+    public void hotspotStart(PluginCall call) {
+        HotspotMode.init(getContext(), ev -> post(ev));
+        String perm = Build.VERSION.SDK_INT >= 33 ? Manifest.permission.NEARBY_WIFI_DEVICES : Manifest.permission.ACCESS_FINE_LOCATION;
+        if (getContext().checkSelfPermission(perm) != PackageManager.PERMISSION_GRANTED && getActivity() != null) {
+            hotspotPending = call;
+            ActivityCompat.requestPermissions(getActivity(), new String[] { perm }, 4402);
+            return;
+        }
+        HotspotMode.start();
+        call.resolve(HotspotMode.status());
+    }
+
+    @Override
+    protected void handleRequestPermissionsResult(int requestCode, String[] permissions, int[] grantResults) {
+        super.handleRequestPermissionsResult(requestCode, permissions, grantResults);
+        if (requestCode != 4402 || hotspotPending == null) return;
+        PluginCall call = hotspotPending;
+        hotspotPending = null;
+        boolean granted = grantResults.length > 0 && grantResults[0] == PackageManager.PERMISSION_GRANTED;
+        if (granted) HotspotMode.start();
+        JSObject out = HotspotMode.status();
+        if (!granted) {
+            try {
+                out.put("state", "failed");
+                out.put("message", Build.VERSION.SDK_INT >= 33
+                    ? "Allow Nearby devices to start the hotspot."
+                    : "Allow Location to start the hotspot. Android asks for it to use Wi-Fi features.");
+            } catch (Exception ignored) {}
+        }
+        call.resolve(out);
+    }
+
+    @PluginMethod
+    public void hotspotStop(PluginCall call) {
+        HotspotMode.stop();
+        call.resolve(HotspotMode.status());
+    }
+
+    @PluginMethod
+    public void hotspotStatus(PluginCall call) {
+        HotspotMode.init(getContext(), ev -> post(ev));
+        call.resolve(HotspotMode.status());
+    }
+
     @PluginMethod
     public void dropStop(PluginCall call) {
         GuestDrop.stop("stopped");

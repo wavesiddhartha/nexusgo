@@ -92,6 +92,38 @@ public class NexusLanPlugin extends Plugin {
         call.resolve();
     }
 
+    /**
+     * Clipboard, only when the user is in a chat with an empty composer (never in the background).
+     * The clip's timestamp is checked first; its text is read only for a clip we have not offered yet,
+     * so Android 12+'s "pasted from your clipboard" notice shows at most once per copied item.
+     */
+    @PluginMethod
+    public void clip(PluginCall call) {
+        JSObject out = new JSObject();
+        try {
+            android.content.ClipboardManager cm = (android.content.ClipboardManager) getContext().getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+            android.content.ClipDescription desc = cm == null ? null : cm.getPrimaryClipDescription();
+            boolean texty = desc != null && (desc.hasMimeType(android.content.ClipDescription.MIMETYPE_TEXT_PLAIN) || desc.hasMimeType(android.content.ClipDescription.MIMETYPE_TEXT_HTML));
+            if (desc == null || !texty) { call.resolve(out); return; }
+            if (Build.VERSION.SDK_INT >= 33 && desc.getExtras() != null && desc.getExtras().getBoolean(android.content.ClipDescription.EXTRA_IS_SENSITIVE, false)) { call.resolve(out); return; }
+            long stamp = Build.VERSION.SDK_INT >= 26 ? desc.getTimestamp() : 0;
+            out.put("stamp", stamp);
+            // Only fresh copies: something copied hours ago is not what you meant to send now.
+            if (stamp != 0 && android.os.SystemClock.elapsedRealtime() - stamp > 10 * 60 * 1000L) { call.resolve(out); return; }
+            if (stamp != 0 && stamp == call.getLong("since", -1L)) { call.resolve(out); return; }
+            android.content.ClipData data = cm.getPrimaryClip();
+            if (data != null && data.getItemCount() > 0) {
+                CharSequence text = data.getItemAt(0).coerceToText(getContext());
+                if (text != null) {
+                    String t = text.toString().trim();
+                    if (t.length() > 2000) t = t.substring(0, 2000);
+                    if (!t.isEmpty()) out.put("text", t);
+                }
+            }
+        } catch (Exception ignored) {}
+        call.resolve(out);
+    }
+
     /** True when LAN traffic is allowed: always below Android 17, and on 17+ only once ACCESS_LOCAL_NETWORK is granted. */
     @PluginMethod
     public void localNetwork(PluginCall call) {

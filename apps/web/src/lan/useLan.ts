@@ -130,6 +130,7 @@ type NativeLan = {
   erase(): Promise<void>;
   block(opts: { peerId: string }): Promise<void>;
   localNetwork(): Promise<{ granted: boolean }>;
+  clip(opts: { since?: number }): Promise<{ stamp?: number; text?: string }>;
   deleteMessage(opts: { peerId: string; id: string; everyone: boolean }): Promise<void>;
   clearChat(opts: { peerId: string }): Promise<void>;
   unblock(opts: { peerId: string }): Promise<void>;
@@ -702,6 +703,11 @@ export function useLan() {
     if (!nativeApi.current) return true;
     try { return (await nativeApi.current.localNetwork()).granted; } catch { return true; }
   };
+  /** The clipboard's text if it is new since `since`; native only, and only when asked from a chat. */
+  const readClip = async (since?: number) => {
+    if (demoRef.current || !native.current || !nativeApi.current) return {};
+    try { return await nativeApi.current.clip({ since }); } catch { return {}; }
+  };
   const requestNotifications = async () => {
     if (demoRef.current) return;
     const { Capacitor } = await import('@capacitor/core');
@@ -779,7 +785,7 @@ export function useLan() {
     me, peers: peers.filter(peer => !blockedIds.includes(peer.id)), blockedPeers: peers.filter(peer => blockedIds.includes(peer.id)), blockedIds, messages, ready, started, demo, transfers, typing, nativeFiles,
     waiting: [...waiting, ...Object.values(nativeWaiting)],
     rename, sendChat, pickFile, retryMessage, sendTyping, sendFile, cancelTransfer, sendReact, sendAbout, sendAvatar, sendReceipt, deleteMessage, undoDelete, openFile, editMessage, saveToDevice, clearChat, unblock, setMute, storage, clearCache, share,
-    requestNotifications, eraseLocal, subscribe, watch, block, localNetworkAllowed,
+    requestNotifications, eraseLocal, subscribe, watch, block, localNetworkAllowed, readClip,
     settings, setSound, previewSound, setAlerts, setPeerAlerts, nudge, dismissAlert, isNative: () => native.current,
   };
 }

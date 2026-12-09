@@ -225,6 +225,7 @@ function LanAppInner() {
             now={now}
             onBack={() => setOpenId(null)}
             jumpId={jump}
+            onReadClip={lan.readClip}
             onJumped={() => setJump(null)}
             onSend={(text, reply) => { playSentSound(); void lan.sendChat(openPeer.id, text, reply).catch(() => undefined); }} // the bubble itself turns into a red Not delivered
             onTyping={on => void lan.sendTyping(openPeer.id, on).catch(() => undefined)}
@@ -581,6 +582,14 @@ function FilterPills<T extends string>({ label, value, onChange, items, classNam
 const PIN_KEY = 'nexus.pinned.v1';
 /** How far a bubble travels before letting go starts a reply. */
 const SWIPE_REPLY = 56;
+const CLIP_KEY = 'nexus.clip.offered';
+/** "Paste link: example.com/menu…" or "Paste “Dinner at 8…”" on one line. */
+function clipLabel(text: string) {
+  const one = text.replace(/\s+/g, ' ').trim();
+  const link = /^https?:\/\/\S+$/i.test(one) ? one.replace(/^https?:\/\/(www\.)?/i, '') : '';
+  if (link) return `Paste link: ${link.length > 36 ? `${link.slice(0, 36)}…` : link}`;
+  return `Paste “${one.length > 40 ? `${one.slice(0, 40)}…` : one}”`;
+}
 
 /** Hold to open a menu; a normal tap still works. */
 function useLongPress<T>(onHold: (item: T) => void) {
@@ -650,7 +659,7 @@ function WifiPill({ ready, count }: { ready: boolean; count: number }) {
 /* ── Chat ───────────────────────────────────────────────────────────────── */
 
 function ChatView({
-  peer, messages, typing, transfers, waiting, now, onBack, onSend, onTyping, onFile, onCancel, onDelete, onRetry, onReact, onOpenFile, onEdit, onSaveFile, onShareFile, onPick, myId, onBlock, jumpId, onJumped,
+  peer, messages, typing, transfers, waiting, now, onBack, onSend, onTyping, onFile, onCancel, onDelete, onRetry, onReact, onOpenFile, onEdit, onSaveFile, onShareFile, onPick, myId, onBlock, jumpId, onJumped, onReadClip,
   onNudge, nudgeWait, peerAlerts, onPeerAlerts,
 }: {
   onEdit: (id: string, text: string) => void;
@@ -680,6 +689,7 @@ function ChatView({
   onBlock: () => void;
   jumpId?: string | null;
   onJumped?: () => void;
+  onReadClip?: (since?: number) => Promise<{ stamp?: number; text?: string }>;
 }) {
   const [peerMenu, setPeerMenu] = useState<'menu' | 'confirm' | 'bg' | null>(null);
   const [attach, setAttach] = useState(false);
@@ -736,6 +746,24 @@ function ChatView({
     return () => window.clearTimeout(timer);
   }, [jumpId]); // eslint-disable-line react-hooks/exhaustive-deps
   const stars = useStars();
+  // Clipboard quick-send: asked only while this chat is open and the composer is empty, offered once per copied item.
+  const [clip, setClip] = useState<{ stamp: number; text: string } | null>(null);
+  function checkClip() {
+    if (!onReadClip || text || editing) return;
+    let since = -1;
+    try { since = Number(localStorage.getItem(CLIP_KEY) || -1); } catch { /* storage blocked */ }
+    void onReadClip(since).then(got => { if (got.text && got.stamp !== since) setClip({ stamp: got.stamp || 0, text: got.text }); });
+  }
+  function doneClip() {
+    if (clip) { try { localStorage.setItem(CLIP_KEY, String(clip.stamp)); } catch { /* storage blocked */ } }
+    setClip(null);
+  }
+  useEffect(() => {
+    const timer = window.setTimeout(checkClip, 400);
+    const onVisible = () => { if (document.visibilityState === 'visible') checkClip(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => { window.clearTimeout(timer); document.removeEventListener('visibilitychange', onVisible); };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const [voice, setVoice] = useState<{ restore?: VoiceClip } | null>(null);
   const [atBottom, setAtBottom] = useState(true);
   const [unseen, setUnseen] = useState(0);
@@ -1223,6 +1251,16 @@ function ChatView({
           <button type="button" aria-label="Cancel reply" onClick={() => setReplyTo(null)} className="nexus-press flex h-11 w-11 items-center justify-center" style={{ color: 'var(--ink)' }}><Icon name="close" size={20} /></button>
         </div>
       )}
+      {clip && !text && !editing && !voice && (
+        <div className="nexus-rise flex items-center gap-1 border-t pl-3 pr-1" style={{ borderColor: 'var(--line)', background: 'var(--surface)' }}>
+          <button type="button" onClick={() => { const t = clip.text; doneClip(); onSend(t, replyTo ? { id: replyTo.id, text: snippetOf(replyTo), from: replyTo.mine ? myId : peer.id } : undefined); setReplyTo(null); }}
+            className="flex min-h-[44px] min-w-0 flex-1 items-center gap-2 px-2 text-left text-[14px] active:opacity-60" style={{ color: 'var(--ink-soft)' }}>
+            <Icon name="clipboard" size={16} />
+            <span className="min-w-0 flex-1 truncate">{clipLabel(clip.text)}</span>
+          </button>
+          <button type="button" aria-label="Dismiss clipboard" onClick={doneClip} className="nexus-press flex h-11 w-11 shrink-0 items-center justify-center" style={{ color: 'var(--ink-faint)' }}><Icon name="close" size={16} /></button>
+        </div>
+      )}
       <form className="relative flex items-end gap-2 border-t px-[10px] pt-2" style={{ paddingBottom: 'calc(var(--safe-bottom) + 8px)', background: 'var(--surface)', borderColor: 'var(--line)' }} onSubmit={event => { event.preventDefault(); submit(); }}>
         <input ref={fileRef} type="file" className="hidden" onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) onFile(file); }} />
         <input ref={photoRef} type="file" accept="image/*,video/*" className="hidden" onChange={event => { const file = event.target.files?.[0]; event.target.value = ''; if (file) onFile(file); }} />
@@ -1237,7 +1275,7 @@ function ChatView({
         ) : (
           <>
             <button type="button" aria-label="Attach a file" onClick={() => setAttach(true)} className="nexus-press flex h-11 w-11 shrink-0 items-center justify-center" style={{ color: 'var(--ink)' }}><Icon name="add" size={24} /></button>
-            <input ref={inputRef} value={text} onChange={event => changeText(event.target.value)} placeholder="Message" aria-label="Message" enterKeyHint="send"
+            <input ref={inputRef} value={text} onChange={event => changeText(event.target.value)} onFocus={() => { if (!clip) checkClip(); }} placeholder="Message" aria-label="Message" enterKeyHint="send"
               className="nx-hand-ph h-11 min-w-0 flex-1 rounded-full px-4 text-[16px] outline-none" style={{ background: 'var(--fill)' }} />
             {hasText
               ? <button type="submit" aria-label="Send" className="nexus-pop flex h-11 w-11 shrink-0 items-center justify-center rounded-full" style={{ background: 'var(--ink)', color: 'var(--on-ink)' }}><Icon name="arrow-up" size={22} /></button>

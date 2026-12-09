@@ -53,6 +53,20 @@ public class NexusLanPlugin extends Plugin {
     private void takeShare(Intent intent) {
         if (intent == null) return;
         String action = intent.getAction();
+        if (NexusShareTile.ACTION.equals(action)) {
+            // From the Quick Settings tile or widget: JS reads the clipboard once the window has focus.
+            intent.setAction("me.nexusgo.SHARE_TAKEN");
+            JSObject share = new JSObject();
+            share.put("quick", true);
+            share.put("items", new com.getcapacitor.JSArray());
+            share.put("at", System.currentTimeMillis());
+            shared = share;
+            JSObject ev = new JSObject();
+            ev.put("type", "share");
+            ev.put("share", share);
+            post(ev);
+            return;
+        }
         if (!Intent.ACTION_SEND.equals(action) && !Intent.ACTION_SEND_MULTIPLE.equals(action)) return;
         intent.setAction("me.nexusgo.SHARE_TAKEN"); // handled once, even if the activity is recreated
         List<Uri> uris = new ArrayList<>();
@@ -668,6 +682,38 @@ public class NexusLanPlugin extends Plugin {
     }
 
     private interface Answer { JSObject run() throws Exception; }
+
+    /** Quick share with an empty clipboard: pick a picture (the system photo picker, no media permission). */
+    @PluginMethod
+    public void quickPick(PluginCall call) {
+        Intent intent;
+        if (Build.VERSION.SDK_INT >= 33) {
+            intent = new Intent(MediaStore.ACTION_PICK_IMAGES);
+        } else {
+            intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("image/*");
+        }
+        startActivityForResult(call, intent, "quickPicked");
+    }
+
+    @ActivityCallback
+    private void quickPicked(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        Intent data = result.getData();
+        Uri uri = data == null ? null : data.getData();
+        if (result.getResultCode() != Activity.RESULT_OK || uri == null) {
+            JSObject none = new JSObject();
+            none.put("cancelled", true);
+            call.resolve(none);
+            return;
+        }
+        Intent send = new Intent(Intent.ACTION_SEND).putExtra(Intent.EXTRA_STREAM, uri);
+        takeShare(send);
+        JSObject out = new JSObject();
+        if (shared != null) out.put("share", shared);
+        call.resolve(out);
+    }
 
     @PluginMethod
     public void dataSaved(PluginCall call) { call.resolve(NexusEngine.dataSavedJson()); }

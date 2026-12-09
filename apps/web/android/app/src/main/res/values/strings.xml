@@ -4,4 +4,5 @@
     <string name="title_activity_main">NexusGo</string>
     <string name="package_name">me.nexusgo.app</string>
     <string name="custom_url_scheme">me.nexusgo.app</string>
+    <string name="widget_share_desc">Send your clipboard or a picture to someone nearby</string>
 </resources>

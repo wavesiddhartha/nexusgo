@@ -16,7 +16,7 @@ export interface LanPeer {
   id: string; name: string; host: string; port: number; linked: boolean; online?: boolean;
   about?: string; avatar?: string; seen?: number; rev?: number;
 }
-export interface LanShare { text?: string; items: { name: string; size: number; mime: string }[]; at?: number; uris?: string[] }
+export interface LanShare { quick?: boolean; text?: string; items: { name: string; size: number; mime: string }[]; at?: number; uris?: string[] }
 
 export type TraceMode = 'off' | '1h' | '24h' | 'close';
 
@@ -163,6 +163,7 @@ type NativeLan = {
   hotspotStatus(): Promise<HotspotState>;
   roomsList(): Promise<RoomsState>;
   dataSaved(): Promise<DataSavedState>;
+  quickPick(): Promise<{ cancelled?: boolean; share?: LanShare }>;
   dataSavedReset(): Promise<DataSavedState>;
   roomCreate(opts: { name: string }): Promise<RoomsState>;
   roomJoin(opts: { id: string }): Promise<RoomsState>;
@@ -812,6 +813,18 @@ export function useLan() {
     if (demoRef.current || !native.current || !nativeApi.current) return {};
     try { return await nativeApi.current.clip({ since }); } catch { return {}; }
   };
+  /** Quick share (tile or widget): the clipboard text if there is some, otherwise a picture the user picks. */
+  const quickShare = async (): Promise<LanShare | null | 'empty'> => {
+    const api = nativeApi.current;
+    if (!api) return null;
+    await new Promise(resolve => setTimeout(resolve, 250)); // the clipboard is readable once the window has focus
+    const clip = await readClip();
+    if (clip.text && clip.text.trim()) return { text: clip.text.trim(), items: [], at: Date.now() };
+    try {
+      const picked = await api.quickPick();
+      return picked.share || 'empty';
+    } catch { return 'empty'; }
+  };
   /** Something shared into NexusGo from another app, if it is still waiting. */
   const pendingShare = async (): Promise<LanShare | null> => {
     if (demoRef.current || !native.current || !nativeApi.current) return null;
@@ -999,7 +1012,7 @@ export function useLan() {
     loadDataSaved, resetDataSaved,
     rooms, roomMessages, roomError, setRoomError, roomClosed, setRoomClosed, roomCreate, roomJoin, roomLeave, roomEnd, roomSend, roomSendFile,
     rename, sendChat, pickFile, retryMessage, sendTyping, sendFile, cancelTransfer, pauseTransfer, resumeTransfer, sendReact, sendAbout, sendAvatar, sendReceipt, deleteMessage, undoDelete, openFile, editMessage, saveToDevice, clearChat, unblock, setMute, storage, clearCache, share, trace, setTrace,
-    requestNotifications, eraseLocal, subscribe, watch, block, localNetworkAllowed, readClip, pendingShare, sendToMany, clearShare,
+    requestNotifications, eraseLocal, subscribe, watch, block, localNetworkAllowed, readClip, pendingShare, quickShare, sendToMany, clearShare,
     settings, setSound, previewSound, setAlerts, setPeerAlerts, nudge, dismissAlert, isNative: () => native.current,
   };
 }

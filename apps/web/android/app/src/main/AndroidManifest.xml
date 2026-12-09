@@ -42,6 +42,29 @@
 
         </activity>
 
+        <service
+            android:name=".NexusShareTile"
+            android:exported="true"
+            android:icon="@drawable/ic_stat_nexus"
+            android:label="NexusGo Share"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter>
+                <action android:name="android.service.quicksettings.action.QS_TILE" />
+            </intent-filter>
+        </service>
+
+        <receiver
+            android:name=".NexusShareWidget"
+            android:exported="false"
+            android:label="NexusGo Share">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_share_info" />
+        </receiver>
+
         <receiver
             android:name=".NexusNotifReceiver"
             android:exported="false" />

@@ -135,12 +135,20 @@ function LanAppInner() {
 
   useEffect(() => { if (lan.me?.name) setSetupName(lan.me.name); }, [lan.me?.name]);
   useEffect(() => { void lanRef.current.watch(openId).catch(() => undefined); }, [openId]);
-  useEffect(() => { if (lan.started) void lanRef.current.pendingShare().then(share => { if (share) setSendTo(share); }); }, [lan.started]);
+  const takeShare = useCallback((share: LanShare) => {
+    if (!share.quick) { setSendTo(share); return; }
+    void lanRef.current.clearShare();
+    void lanRef.current.quickShare().then(next => {
+      if (next && next !== 'empty') setSendTo(next);
+      else if (next === 'empty') toast('Copy some text or pick a picture to share');
+    });
+  }, []);
+  useEffect(() => { if (lan.started) void lanRef.current.pendingShare().then(share => { if (share) takeShare(share); }); }, [lan.started, takeShare]);
   function closeSendTo() { setSendTo(null); void lan.clearShare(); }
 
   useEffect(() => {
     return lan.subscribe(event => {
-      if (event.type === 'share' && event.share) { setOpenId(null); setSendTo(event.share); return; }
+      if (event.type === 'share' && event.share) { setOpenId(null); takeShare(event.share); return; }
       if (event.type === 'open' && event.peerId) {
         setTab('chats');
         setOpenId(event.peerId);

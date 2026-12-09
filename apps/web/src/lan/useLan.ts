@@ -232,6 +232,12 @@ export function useLan() {
       for (const item of ev.messages) apply(item);
       return;
     }
+    if (ev.type === 'seen-all' && ev.peerId) {
+      // Marked as read from the notification.
+      const peerId = ev.peerId;
+      setMessages(prev => (prev[peerId] ? { ...prev, [peerId]: prev[peerId].map(m => (m.mine || m.seen ? m : { ...m, seen: true })) } : prev));
+      return;
+    }
     if (ev.type === 'rooms') {
       setRooms(readRooms(ev as unknown as RoomsState));
       return;

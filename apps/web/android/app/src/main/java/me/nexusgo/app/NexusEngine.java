@@ -239,6 +239,7 @@ public final class NexusEngine {
 
     static void setWatching(String peerId) {
         watching = peerId == null ? "" : peerId;
+        if (!watching.isEmpty()) clearChatNotification(watching);
     }
 
     // ── Leaves no trace ──────────────────────────────────────────────────────────────────────
@@ -1169,6 +1170,7 @@ public final class NexusEngine {
                     }
                 }
                 announceRoom(false);
+                if (!liveTransfers.isEmpty()) showTransfers(); // drops paused or vanished transfers
                 boolean roomsChanged;
                 String lostRoom = null;
                 synchronized (rooms) {
@@ -2089,6 +2091,7 @@ public final class NexusEngine {
         ev.put("size", size);
         ev.put("mine", mine);
         emit(ev);
+        trackTransfer(id, sent, size, mine);
     }
 
     private static void emitWaiting(String peerId, String id, String name, boolean on) {
@@ -2216,6 +2219,8 @@ public final class NexusEngine {
     }
 
     private static void emitPaused(String peerId, String id, String name, long sent, long size) {
+        liveTransfers.remove(id);
+        showTransfers();
         JSObject ev = new JSObject();
         ev.put("type", "file-paused");
         ev.put("peerId", peerId);
@@ -2307,6 +2312,7 @@ public final class NexusEngine {
     }
 
     private static void failOut(String peerId, String id, String name, String text) {
+        liveTransfers.remove(id);
         JSObject ev = new JSObject();
         ev.put("type", "file-failed");
         ev.put("peerId", peerId);
@@ -3775,6 +3781,15 @@ public final class NexusEngine {
         if (peer != null && nm != null) nm.cancel(alertId(peer));
     }
 
+    // ---- Chat notifications: one per chat, grouped, with inline Reply and Mark as read ----
+
+    private static final String CHAT_GROUP = "nexus_chats";
+    private static final int SUMMARY_ID = 0x4E10000;
+    /** Unread lines per chat shown in its notification (newest last), cleared when the chat is read. */
+    private static final Map<String, List<String[]>> notifLines = new ConcurrentHashMap<>();
+
+    private static int chatNotifId(String peerId) { return Math.abs(peerId.hashCode() == Integer.MIN_VALUE ? 1 : peerId.hashCode()); }
+
     private static void notifyMessage(Peer peer, String body, boolean file) {
         if (app == null) return;
         if (muted().contains(peer.id)) return;
@@ -3783,25 +3798,195 @@ public final class NexusEngine {
             if (!file) playTone(currentSound());
             return;
         }
+        List<String[]> lines = notifLines.computeIfAbsent(peer.id, k -> new ArrayList<>());
+        synchronized (lines) {
+            lines.add(new String[] { body == null ? "" : body, String.valueOf(System.currentTimeMillis()), "them" });
+            while (lines.size() > 8) lines.remove(0);
+        }
+        showChatNotification(peer, file ? "nexus_files" : messageChannel(), false);
+    }
+
+    private static void showChatNotification(Peer peer, String channel, boolean quiet) {
         if (Build.VERSION.SDK_INT >= 33 && app.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
             != android.content.pm.PackageManager.PERMISSION_GRANTED) return;
         NotificationManager nm = (NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE);
         if (nm == null) return;
-        String channel = file ? "nexus_files" : messageChannel();
+        List<String[]> lines = notifLines.get(peer.id);
+        if (lines == null) return;
+        int nid = chatNotifId(peer.id);
         Intent open = new Intent(app, MainActivity.class);
         open.setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         open.putExtra("nexus_peer", peer.id);
-        PendingIntent pending = PendingIntent.getActivity(
-            app, peer.id.hashCode(), open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
-        Notification notification = new Notification.Builder(app, channel)
+        PendingIntent pending = PendingIntent.getActivity(app, nid, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        android.app.Person me = new android.app.Person.Builder().setName("You").setKey(myId).build();
+        android.app.Person them = new android.app.Person.Builder().setName(peer.name).setKey(peer.id).build();
+        Notification.MessagingStyle style = new Notification.MessagingStyle(me);
+        int unread = 0;
+        synchronized (lines) {
+            for (String[] line : lines) {
+                boolean mine = "me".equals(line[2]);
+                if (!mine) unread++;
+                style.addMessage(new Notification.MessagingStyle.Message(line[0], Long.parseLong(line[1]), mine ? null : them));
+            }
+        }
+        // Reply: needs a mutable PendingIntent so the system can attach the typed text.
+        Intent reply = new Intent(app, NexusNotifReceiver.class).setAction(NexusNotifReceiver.REPLY).putExtra("nexus_peer", peer.id);
+        int mutable = Build.VERSION.SDK_INT >= 31 ? PendingIntent.FLAG_MUTABLE : 0;
+        PendingIntent replyPi = PendingIntent.getBroadcast(app, nid, reply, PendingIntent.FLAG_UPDATE_CURRENT | mutable);
+        android.app.RemoteInput input = new android.app.RemoteInput.Builder(NexusNotifReceiver.KEY_TEXT).setLabel("Reply to " + peer.name).build();
+        Notification.Action replyAction = new Notification.Action.Builder(
+            android.graphics.drawable.Icon.createWithResource(app, R.drawable.ic_stat_nexus), "Reply", replyPi)
+            .addRemoteInput(input).setAllowGeneratedReplies(true).build();
+        Intent read = new Intent(app, NexusNotifReceiver.class).setAction(NexusNotifReceiver.READ).putExtra("nexus_peer", peer.id);
+        PendingIntent readPi = PendingIntent.getBroadcast(app, nid + 1, read, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification.Action readAction = new Notification.Action.Builder(
+            android.graphics.drawable.Icon.createWithResource(app, R.drawable.ic_stat_nexus), "Mark as read", readPi).build();
+        Notification.Builder b = new Notification.Builder(app, channel)
             .setSmallIcon(R.drawable.ic_stat_nexus)
-            .setContentTitle(peer.name)
-            .setContentText(body)
+            .setStyle(style)
             .setContentIntent(pending)
             .setAutoCancel(true)
             .setCategory(Notification.CATEGORY_MESSAGE)
+            .setGroup(CHAT_GROUP)
+            .setShortcutId(null)
+            .setOnlyAlertOnce(quiet)
+            .addAction(replyAction)
+            .addAction(readAction);
+        if (unread > 0) b.setNumber(unread);
+        nm.notify(nid, b.build());
+        showSummary(nm, channel);
+    }
+
+    /** The group header Android shows once two or more chats have notifications. */
+    private static void showSummary(NotificationManager nm, String channel) {
+        int chats = 0, total = 0;
+        Notification.InboxStyle inbox = new Notification.InboxStyle();
+        for (Map.Entry<String, List<String[]>> e : notifLines.entrySet()) {
+            Peer p = peers.get(e.getKey());
+            if (p == null) continue;
+            int n = 0;
+            synchronized (e.getValue()) { for (String[] l : e.getValue()) if (!"me".equals(l[2])) n++; }
+            if (n == 0) continue;
+            chats++; total += n;
+            inbox.addLine(p.name + "  " + n + (n == 1 ? " message" : " messages"));
+        }
+        if (chats < 2) { nm.cancel(SUMMARY_ID); return; }
+        Intent open = new Intent(app, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent pi = PendingIntent.getActivity(app, SUMMARY_ID, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        String title = total + " messages from " + chats + " chats";
+        inbox.setSummaryText(title);
+        Notification summary = new Notification.Builder(app, channel)
+            .setSmallIcon(R.drawable.ic_stat_nexus)
+            .setContentTitle(title)
+            .setStyle(inbox)
+            .setGroup(CHAT_GROUP)
+            .setGroupSummary(true)
+            .setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN)
+            .setContentIntent(pi)
+            .setAutoCancel(true)
             .build();
-        nm.notify(Math.abs(peer.id.hashCode() == Integer.MIN_VALUE ? 1 : peer.id.hashCode()), notification);
+        nm.notify(SUMMARY_ID, summary);
+    }
+
+    /** Opening or reading a chat clears its notification. */
+    static void clearChatNotification(String peerId) {
+        if (app == null || peerId == null || peerId.isEmpty()) return;
+        if (notifLines.remove(peerId) == null) return;
+        NotificationManager nm = (NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return;
+        nm.cancel(chatNotifId(peerId));
+        showSummary(nm, messageChannel());
+    }
+
+    static void replyFromNotification(String peerId, String text) throws Exception {
+        sendChat(peerId, text, null);
+        markSeen(peerId);
+        Peer peer = peers.get(peerId);
+        List<String[]> lines = notifLines.get(peerId);
+        if (peer == null || lines == null) return;
+        // Show what was sent, then let it settle; the conversation is read now.
+        synchronized (lines) {
+            for (java.util.Iterator<String[]> it = lines.iterator(); it.hasNext();) { String[] l = it.next(); if (!"me".equals(l[2])) l[2] = "read"; }
+            lines.add(new String[] { text, String.valueOf(System.currentTimeMillis()), "me" });
+        }
+        showChatNotification(peer, messageChannel(), true);
+        new java.util.Timer(true).schedule(new java.util.TimerTask() { @Override public void run() { clearChatNotification(peerId); } }, 4000);
+    }
+
+    static void readFromNotification(String peerId) {
+        markSeen(peerId);
+        clearChatNotification(peerId);
+        JSObject ev = new JSObject();
+        ev.put("type", "seen-all");
+        ev.put("peerId", peerId);
+        emit(ev);
+    }
+
+    static void replyFailed(String peerId) {
+        Peer peer = peers.get(peerId);
+        List<String[]> lines = notifLines.get(peerId);
+        if (peer == null || lines == null) return;
+        synchronized (lines) { lines.add(new String[] { "Couldn't send. Open NexusGo to try again.", String.valueOf(System.currentTimeMillis()), "me" }); }
+        showChatNotification(peer, messageChannel(), true);
+    }
+
+    // ---- One grouped transfer notification ----
+
+    private static final int TRANSFER_ID = 0x4E20000;
+    private static final Map<String, long[]> liveTransfers = new ConcurrentHashMap<>(); // id -> {sent, size, mine, updatedAt}
+    private static volatile long transferShownAt;
+
+    private static void trackTransfer(String id, long sent, long size, boolean mine) {
+        if (size <= 0) return;
+        if (sent >= size) liveTransfers.remove(id);
+        else liveTransfers.put(id, new long[] { sent, size, mine ? 1 : 0, System.currentTimeMillis() });
+        long now = System.currentTimeMillis();
+        if (now - transferShownAt < 1000 && !liveTransfers.isEmpty()) return;
+        transferShownAt = now;
+        showTransfers();
+    }
+
+    private static void showTransfers() {
+        if (app == null) return;
+        NotificationManager nm = (NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm == null) return;
+        long now = System.currentTimeMillis();
+        liveTransfers.values().removeIf(t -> now - t[3] > 15_000); // paused or gone quiet
+        if (liveTransfers.isEmpty()) { nm.cancel(TRANSFER_ID); return; }
+        if (Build.VERSION.SDK_INT >= 33 && app.checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS)
+            != android.content.pm.PackageManager.PERMISSION_GRANTED) return;
+        long sent = 0, size = 0;
+        int out = 0, in = 0;
+        for (long[] t : liveTransfers.values()) { sent += t[0]; size += t[1]; if (t[2] == 1) out++; else in++; }
+        int pct = size > 0 ? (int) Math.min(100, sent * 100 / size) : 0;
+        String title = out > 0 && in > 0 ? "Sending " + out + " and receiving " + in
+            : out > 0 ? (out == 1 ? "Sending 1 file" : "Sending " + out + " files")
+            : (in == 1 ? "Receiving 1 file" : "Receiving " + in + " files");
+        Intent open = new Intent(app, MainActivity.class).setFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent pi = PendingIntent.getActivity(app, TRANSFER_ID, open, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        Notification n = new Notification.Builder(app, transferChannel())
+            .setSmallIcon(R.drawable.ic_stat_nexus)
+            .setContentTitle(title)
+            .setContentText(readableSize(sent) + " of " + readableSize(size) + " · " + pct + "%")
+            .setProgress(100, pct, false)
+            .setOnlyAlertOnce(true)
+            .setOngoing(true)
+            .setContentIntent(pi)
+            .setCategory(Notification.CATEGORY_PROGRESS)
+            .build();
+        nm.notify(TRANSFER_ID, n);
+    }
+
+    private static String transferChannel() {
+        String id = "nexus_transfers";
+        NotificationManager nm = (NotificationManager) app.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (nm != null && nm.getNotificationChannel(id) == null) {
+            NotificationChannel ch = new NotificationChannel(id, "Transfers", NotificationManager.IMPORTANCE_LOW);
+            ch.setDescription("Progress while files are sent or received");
+            ch.setShowBadge(false);
+            nm.createNotificationChannel(ch);
+        }
+        return id;
     }
 
     private static String[] publish(Incoming file) throws Exception {
